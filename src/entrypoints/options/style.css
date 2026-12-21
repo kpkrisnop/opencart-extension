@@ -1,0 +1,12 @@
+.settings { max-width: 640px; margin: 0 auto; padding: 32px 24px; }
+.settings section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 20px 24px; margin-top: 16px; }
+.settings h2 { font-size: var(--fs-section); font-weight: 600; margin: 0 0 4px; }
+.settings p { margin: 0; }
+.settings label { display: block; margin: 16px 0 6px; font-weight: 500; }
+.line { display: flex; gap: 8px; }
+.line[hidden] { display: none; }
+.line input, .line select { flex: 1; min-width: 0; height: var(--control-height); padding: 0 10px; border-radius: var(--radius-control); border: 1px solid var(--control); background: var(--surface); }
+.help { color: var(--muted); font-size: 13px; margin-top: 8px !important; }
+#sync { margin-top: 16px; }
+#to-list { display: inline-flex; align-items: center; margin-bottom: 16px; color: inherit; text-decoration: none; }
+#sync-status { margin-top: 8px; }

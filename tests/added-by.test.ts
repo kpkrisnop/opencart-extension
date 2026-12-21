@@ -1,0 +1,54 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { db, saveItems } from '../src/lib/db';
+import { emptyExtracted } from '../src/lib/extracted';
+import { importItems } from '../src/lib/import';
+import { toItem } from '../src/lib/merge';
+import type { SyncState } from '../src/sinks/sync';
+import { mountApp } from '../src/ui/app';
+import { problems } from '../src/ui/sync';
+
+const made = (addedBy: string) => toItem({ ...emptyExtracted(), name: 'Pipe', productId: '1', qty: 1 }, { site: 's', capturedFrom: 'item', adapterVersion: null, addedBy });
+const until = (ok: () => unknown) => vi.waitFor(async () => { if (!(await ok())) throw new Error('not yet'); });
+const q = (id: string) => document.querySelector<HTMLElement>('[data-testid="' + id + '"]')!;
+beforeEach(async () => { fakeBrowser.reset(); await db.items.clear(); await db.deleted.clear(); });
+
+it('a line keeps the name of who saved it first, and a line without a name stays without', async () => {
+  await saveItems([made('Som')]);
+  await saveItems([made('Dad')], 'add');
+  expect(await db.items.toArray()).toMatchObject([{ addedBy: 'Som', qty: 2 }]);
+  await db.items.clear();
+  await saveItems([made('')]);
+  await saveItems([made('Dad')], 'add');
+  const [it] = await db.items.toArray();
+  expect(it).not.toHaveProperty('addedBy');
+  await db.items.clear();
+  expect(await importItems(JSON.stringify([it, { ...it, id: 'x', addedBy: 'Som' }]))).toMatchObject({ added: 2, rejected: [] });
+  expect(await db.items.get('x')).toMatchObject({ addedBy: 'Som' });
+});
+
+it('the list shows who added a line, the state of the sync and its errors, and a delete records the row to trash', async () => {
+  const it = made('Som');
+  await db.items.put(it);
+  const root = document.body.appendChild(document.createElement('div'));
+  mountApp(root, { compact: false });
+  await until(() => q('row'));
+  expect(q('row').textContent).toContain('added by Som');
+  expect(q('sync').hidden).toBe(true);
+  const st: SyncState = { cols: {}, missing: ['Qty'], failed: [{ id: 'a', name: '<b>x</b>', error: 'No.' }], error: 'Broken.' };
+  await fakeBrowser.storage.local.set({ 'notionSync:ds': st, notion: { token: 'secret_abc', dataSourceId: 'ds' } });
+  await until(() => q('sync-error').textContent?.includes('Broken.'));
+  await until(() => q('sync-state').textContent?.includes('1 change waiting'));
+  expect(q('sync-error').textContent).toBe(problems(st));
+  expect(q('sync-error').textContent).toMatch(/"Qty".*1 item could not be synced.*"<b>x<\/b>": No\./);
+  expect(root.textContent).not.toContain('secret');
+  await fakeBrowser.storage.local.set({ 'notionSync:ds': { ...st, missing: [], failed: [], error: undefined } });
+  await until(() => q('sync-error').hidden);
+  q('row-check').click(); q('delete').click();
+  expect(q('bulk').textContent).toContain('trash in Notion');
+  q('confirm-delete').click();
+  await until(async () => (await db.deleted.toArray()).length);
+  expect(await db.deleted.toArray()).toEqual([{ ds: 'ds', id: it.id }]);
+  expect(await db.items.count()).toBe(0);
+});

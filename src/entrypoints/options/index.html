@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>OpenCart · Settings</title>
+  </head>
+  <body>
+    <main class="settings">
+      <a id="to-list" class="btn secondary" href="/list.html" data-testid="to-list">Back to the list</a>
+      <h1>Settings</h1>
+      <section>
+        <h2>You</h2>
+        <form id="name-form">
+          <label for="name">Your name</label>
+          <div class="line">
+            <input id="name" autocomplete="name" maxlength="60" aria-describedby="name-help" data-testid="name" />
+            <button class="btn secondary" data-testid="save-name">Save</button>
+          </div>
+          <p id="name-help" class="help">Shown on the items you add from now on, so others know who wants them. Kept on this computer.</p>
+        </form>
+        <p id="name-msg" class="help" role="status" data-testid="name-msg"></p>
+      </section>
+      <section>
+        <h2>Notion</h2>
+        <p id="state" data-testid="state" role="status"></p>
+        <div id="sync-status"></div>
+        <form id="token-form">
+          <label for="token">Notion key (API token)</label>
+          <div class="line">
+            <input id="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-help" data-testid="token" />
+            <button class="btn primary" data-testid="connect">Connect</button>
+          </div>
+          <p id="token-help" class="help">Kept only in this browser and sent only to api.notion.com. Create one at app.notion.com/developers/connections, then share a page with it.</p>
+        </form>
+        <div id="target" hidden>
+          <label for="page">Create a new database in this page</label>
+          <div class="line"><select id="page" data-testid="page"></select><button id="create" class="btn primary" data-testid="create">Create database</button></div>
+          <label for="db">Or use an existing database (missing columns are added to it)</label>
+          <div class="line"><select id="db" data-testid="db"></select><button id="use" class="btn secondary" data-testid="use">Use this one</button></div>
+        </div>
+        <div id="sync" class="line" hidden>
+          <button id="sync-all" class="btn primary" data-testid="sync-all">Sync now</button>
+          <button id="disconnect" class="btn ghost" data-testid="disconnect">Disconnect</button>
+        </div>
+        <p id="msg" class="help" role="status" aria-live="polite" data-testid="msg"></p>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,99 @@
+import Dexie, { type Table } from 'dexie';
+import { mergeItem } from './merge';
+import { fromV1 } from './migrate';
+import type { Row } from '../sinks/rows';
+import type { Item } from './schema';
+
+export class OpenCartDB extends Dexie {
+  items!: Table<Item, string>;
+  /** The untouched V1 rows, kept in case the upgrade got something wrong. */
+  itemsV1!: Table<any, string>;
+  /** What was last seen in Notion, per data source and item. */
+  rows!: Table<Row, [string, string]>;
+  /** Lines deleted here whose Notion row still has to go to the trash. */
+  deleted!: Table<{ ds: string; id: string }, [string, string]>;
+  constructor(name = 'opencart') {
+    super(name);
+    this.version(1).stores({ items: 'id, site, project, status, *tags, updatedAt' });
+    // One transaction: if any step fails, the V1 database stays as it was.
+    this.version(2).stores({ items: 'id, productKey, site, project, status, *tags, updatedAt', itemsV1: 'id' }).upgrade(async (tx) => {
+      const rows = await tx.table('items').toArray();
+      await tx.table('itemsV1').bulkAdd(rows);
+      await tx.table('items').bulkPut(rows.map(fromV1));
+    });
+    this.version(3).stores({ rows: '[ds+id], ds', deleted: '[ds+id], ds' });
+    // A page of the old version, still open while the extension updates, can write a V1 row after the upgrade.
+    this.on('ready', async () => {
+      const rows = await this.items.filter((r) => !r.variants).toArray();
+      if (!rows.length) return;
+      await this.itemsV1.bulkPut(rows);
+      await this.items.bulkPut(rows.map(fromV1));
+    });
+  }
+}
+
+export const db = new OpenCartDB();
+
+/** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost. */
+export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB = db): Promise<void> {
+  return database.transaction('rw', database.items, database.deleted, async () => {
+    await database.items.bulkDelete(ids);
+    if (ds) await database.deleted.bulkPut(ids.map((id) => ({ ds, id })));
+  });
+}
+
+/** "Your name" in Settings: kept on this computer and saved on new lines. */
+export const getYourName = async (): Promise<string> => String((await browser.storage.local.get('yourName')).yourName ?? '');
+export const setYourName = (yourName: string) => browser.storage.local.set({ yourName });
+
+/** add: quantities summed. replace: the new quantity. separate: a line of its own. */
+export type Answer = 'add' | 'replace' | 'separate';
+
+export interface Duplicate {
+  productKey: string;
+  /** The open line that is already on the list. */
+  existing: Item;
+  /** What would be saved; cart rows of the same choice are already summed. */
+  fresh: Item;
+  /** The answers that make sense. "separate" only when the save names no project and the line is in one. */
+  answers: Answer[];
+}
+
+/** When duplicates is not empty, nothing was written: ask, then save the same items again with the answers. */
+export interface SaveResult { saved: { item: Item; merged: boolean }[]; duplicates: Duplicate[] }
+
+const isOpen = (it: Item) => it.status === 'want' || it.status === 'in-cart';
+const latest = (lines: Item[], by: 'createdAt' | 'updatedAt') => lines.reduce<Item | undefined>((a, b) => (a && a[by] >= b[by] ? a : b), undefined);
+
+/**
+ * Save captured items as list lines. An open line of the same product in the same project is never changed without an
+ * answer; another project, or only bought/dropped lines, makes a new line. Check and write are one transaction.
+ * answers: one for all duplicates, or one per productKey (a duplicate without an answer is returned again).
+ */
+export function saveItems(items: Item[], answers: Answer | Record<string, Answer> = {}, database: OpenCartDB = db): Promise<SaveResult> {
+  return database.transaction('rw', database.items, async () => {
+    // Two rows of one cart can be the same choice: one line with their quantities added.
+    const fresh = new Map<string, Item>();
+    for (const it of items) {
+      const same = fresh.get(it.productKey);
+      fresh.set(it.productKey, same ? mergeItem(same, it, it.capturedFrom === 'cart' ? 'add' : 'replace') : it);
+    }
+    const saved: SaveResult['saved'] = [], duplicates: Duplicate[] = [];
+    for (const [productKey, it] of fresh) {
+      const lines = await database.items.where('productKey').equals(productKey).toArray();
+      const open = lines.filter(isOpen);
+      const here = latest(open.filter((l) => l.project === it.project), 'updatedAt');
+      const existing = here ?? (it.project === null ? latest(open, 'updatedAt') : undefined);
+      const allowed: Answer[] = here ? ['add', 'replace'] : ['add', 'replace', 'separate'];
+      const answer = typeof answers === 'string' ? answers : answers[productKey];
+      if (!existing || (answer === 'separate' && allowed.includes(answer))) {
+        const aliases = [...new Set([...(latest(lines, 'createdAt')?.aliases ?? []), ...it.aliases])];
+        saved.push({ item: { ...it, aliases }, merged: false });
+      } else if (answer && allowed.includes(answer)) saved.push({ item: mergeItem(existing, it, answer as 'add' | 'replace'), merged: true });
+      else duplicates.push({ productKey, existing, fresh: it, answers: allowed });
+    }
+    if (duplicates.length) return { saved: [], duplicates };
+    await database.items.bulkPut(saved.map((s) => s.item));
+    return { saved, duplicates };
+  });
+}

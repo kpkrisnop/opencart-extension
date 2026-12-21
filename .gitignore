@@ -1,0 +1,10 @@
+node_modules/
+.output/
+.output-fixed-id/
+.wxt/
+dist/
+test-results/
+playwright-report/
+*.log
+.env*
+.privacy-terms

@@ -1,0 +1,252 @@
+import type { Adapter, FieldName, Page, Source } from './adapter-schema';
+import { applyTransform, parsePrice } from './transforms';
+import { emptyExtracted, type Extracted } from './extracted';
+import type { Variant } from './schema';
+import { parseVariants } from './variants';
+
+export interface Ctx {
+  doc: Document;
+  url: string;
+  /** The row element in cart mode, else the document. */
+  root: Document | Element;
+}
+
+const NUMERIC: FieldName[] = ['price', 'originalPrice', 'qty'];
+const cache = new WeakMap<Document, unknown[]>();
+
+/** Every JSON-LD node in the document, @graph and arrays flattened. Invalid blocks are skipped. */
+export function jsonLdNodes(doc: Document): any[] {
+  let nodes = cache.get(doc) as any[] | undefined;
+  if (nodes) return nodes;
+  nodes = [];
+  const walk = (o: any) => {
+    if (Array.isArray(o)) o.forEach(walk);
+    else if (o && typeof o === 'object') {
+      nodes!.push(o);
+      if (o['@graph']) walk(o['@graph']);
+    }
+  };
+  for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    try { walk(JSON.parse(s.textContent || '')); } catch { /* invalid block: skip */ }
+  }
+  cache.set(doc, nodes);
+  return nodes;
+}
+
+export function findJsonLd(doc: Document, type = 'Product'): any | undefined {
+  return jsonLdNodes(doc).find((n) => [].concat(n['@type'] ?? []).some((t: string) => String(t).toLowerCase() === type.toLowerCase()));
+}
+
+/** "a.b[0].c": arrays met without an explicit index yield their first element. */
+export function getPath(obj: any, path: string): any {
+  let cur = obj;
+  for (const part of path.split('.').filter(Boolean)) {
+    const m = part.match(/^([^[\]]*)((?:\[\d+\])*)$/);
+    if (!m) return undefined;
+    if (m[1]) {
+      if (Array.isArray(cur)) cur = cur[0];
+      cur = cur?.[m[1]];
+    }
+    for (const idx of m[2]?.match(/\d+/g) ?? []) cur = cur?.[Number(idx)];
+    if (cur === undefined || cur === null) return undefined;
+  }
+  return cur;
+}
+
+const isEl = (r: Document | Element): r is Element => r.nodeType === 1;
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/** What the user sees in a form control. The value attribute is only the initial value; frameworks often leave it stale. */
+export function liveValue(el: Element): string | null {
+  const field = /^(input|select|textarea)$/i.test(el.tagName) && !/^(checkbox|radio)$/i.test(el.getAttribute('type') ?? '');
+  // An emptied box is empty: falling back to the attribute would bring back its initial 1.
+  return field ? (el as HTMLInputElement).value : el.getAttribute('value');
+}
+
+/** What an option says: the attribute if asked for and present, else its text, else the words a swatch without text carries. */
+function said(el: Element | null, attr?: string): string {
+  if (!el) return '';
+  const img = el.matches('img') ? el : el.querySelector('img[alt]');
+  const s = (attr && el.getAttribute(attr)) || text(el) || el.getAttribute('aria-label') || el.getAttribute('title') || img?.getAttribute('alt') || '';
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function resolveUrl(v: string, base: string) {
+  try { return new URL(v, base).href; } catch { return v; }
+}
+
+function scalar(v: any): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'object') v = v.url ?? v.name ?? v['@id'] ?? v.value;
+  if (v === undefined || v === null || typeof v === 'object') return null;
+  return String(v);
+}
+
+/** The elements a css source points at. No sel = the row itself. */
+function cssMatches(src: Source, { doc, root }: Ctx): Element[] {
+  const base: Document | Element | null = src.closest ? (isEl(root) ? root.closest(src.closest) : doc.querySelector(src.closest)) : root;
+  if (!base) return [];
+  if (!src.sel) return [isEl(base) ? base : doc.documentElement];
+  return src.all ? [...base.querySelectorAll(src.sel)] : [base.querySelector(src.sel)].filter((e): e is Element => !!e);
+}
+
+/** Raw value for one source: a string, a list of strings (all / arrays), or null. */
+export function readSource(src: Source, ctx: Ctx): string | string[] | null {
+  const { doc, root } = ctx;
+  switch (src.from) {
+    case 'const':
+      return src.value === undefined ? null : String(src.value);
+    case 'url': {
+      if (!src.pattern) return ctx.url;
+      const m = ctx.url.match(new RegExp(src.pattern, src.flags));
+      return m ? (m[src.group ?? (m.length > 1 ? 1 : 0)] ?? null) : null;
+    }
+    case 'meta': {
+      const n = src.name!.replace(/["\\]/g, '\\$&');
+      const el = doc.querySelector(`meta[property="${n}"], meta[name="${n}"], meta[itemprop="${n}"]`);
+      return el?.getAttribute('content')?.trim() || null;
+    }
+    case 'jsonld': {
+      const node = findJsonLd(doc, src.type);
+      const v = node === undefined ? undefined : src.all ? getPathAll(node, src.path!) : getPath(node, src.path!);
+      if (Array.isArray(v)) return v.map(scalar).filter((x): x is string => !!x);
+      return scalar(v);
+    }
+    case 'script-json': {
+      let raw: string | null = null;
+      if (src.sel) raw = doc.querySelector(src.sel)?.textContent ?? null;
+      if (src.pattern) {
+        const re = new RegExp(src.pattern, src.flags);
+        const hay = raw !== null ? [raw] : [...doc.querySelectorAll('script')].map((s) => s.textContent ?? '');
+        raw = null;
+        for (const h of hay) {
+          const m = h.match(re);
+          if (m) { raw = m[src.group ?? 1] ?? m[0] ?? null; break; }
+        }
+      }
+      if (!raw) return null;
+      try {
+        const v = getPath(JSON.parse(raw), src.path!);
+        if (Array.isArray(v)) return v.map(scalar).filter((x): x is string => !!x);
+        return scalar(v);
+      } catch { return null; }
+    }
+    case 'text-regex': {
+      const el = src.sel ? root.querySelector(src.sel) : isEl(root) ? root : doc.body;
+      const t = el?.textContent?.replace(/\s+/g, ' ') ?? '';
+      const m = t.match(new RegExp(src.pattern!, src.flags));
+      return m ? (m[src.group ?? (m.length > 1 ? 1 : 0)]?.trim() ?? null) : null;
+    }
+    case 'css': {
+      const vals = cssMatches(src, ctx)
+        .map((el) => {
+          if (!src.attr || src.attr === 'text') return text(el);
+          const v = (src.attr === 'value' ? liveValue(el) : el.getAttribute(src.attr))?.trim() ?? '';
+          return v && (src.attr === 'href' || src.attr === 'src') ? resolveUrl(v, ctx.url) : v;
+        })
+        .filter(Boolean);
+      if (!vals.length) return null;
+      return src.all ? vals : vals[0]!;
+    }
+  }
+}
+
+function getPathAll(node: any, path: string): any {
+  // Like getPath but keeps a trailing array (e.g. "image" -> all images).
+  const parts = path.split('.');
+  const last = parts.pop()!;
+  const parent = parts.length ? getPath(node, parts.join('.')) : node;
+  const p = Array.isArray(parent) ? parent[0] : parent;
+  return p?.[last];
+}
+
+function finish(src: Source, v: string, ctx: Ctx): string {
+  for (const t of src.transform ?? []) v = applyTransform(v, t, ctx.url);
+  return v.trim();
+}
+
+/** Name/value entries of one source. Without "pair", each text is read as "Name: value" when it has that form. Transforms apply to the value. */
+function readPairs(src: Source, ctx: Ctx): Variant[] {
+  if (!src.pair) return [readSource(src, ctx) ?? []].flat().flatMap((v) => parseVariants(finish(src, v, ctx)));
+  const { label, labelAttr, value, valueAttr } = src.pair;
+  return cssMatches(src, ctx).flatMap((el) => {
+    const v = finish(src, said(value ? el.querySelector(value) : el, valueAttr), ctx);
+    const name = label ? said(el.querySelector(label), labelAttr).replace(/\s*[:：]$/, '') : '';
+    return v ? [{ name: name || null, value: v }] : [];
+  });
+}
+
+/** First source that yields a non-empty value wins. "variants" gives a list, "specs" an object. */
+export function readField(field: FieldName, sources: Source[], ctx: Ctx): string | string[] | number | Variant[] | Record<string, string> | null {
+  for (const src of sources) {
+    if (field === 'variants' || field === 'specs') {
+      const pairs = readPairs(src, ctx);
+      if (field === 'variants') { if (pairs.length) return pairs; continue; }
+      const specs = new Map<string, string>();
+      // A name used twice keeps both values.
+      for (const { name, value } of pairs) if (name && specs.get(name) !== value) specs.set(name, specs.has(name) ? `${specs.get(name)}, ${value}` : value);
+      if (specs.size) return Object.fromEntries(specs);
+      continue;
+    }
+    const raw = readSource(src, ctx);
+    if (raw === null) continue;
+    if (Array.isArray(raw)) {
+      const vals = raw.map((v) => finish(src, v, ctx)).filter(Boolean);
+      if (!vals.length) continue;
+      if (field === 'images') return vals;
+      const joined = vals.join(src.join ?? ' / ');
+      if (!NUMERIC.includes(field)) return joined;
+      const n = parsePrice(joined);
+      if (n !== null) return n;
+      continue;
+    }
+    const v = finish(src, raw, ctx);
+    if (!v) continue;
+    if (NUMERIC.includes(field)) {
+      const n = parsePrice(v);
+      if (n !== null) return n;
+      continue;
+    }
+    return field === 'images' ? [v] : v;
+  }
+  return null;
+}
+
+export function runFields(fields: Page['fields'], ctx: Ctx): Partial<Extracted> {
+  const out: Partial<Extracted> = {};
+  for (const [field, sources] of Object.entries(fields) as [FieldName, Source[]][]) {
+    const v = readField(field, sources, ctx);
+    if (v !== null) (out as any)[field] = v;
+  }
+  if (out.images?.length && !out.image) out.image = out.images[0];
+  if (out.image && !out.images) out.images = [out.image];
+  return out;
+}
+
+export function findPage(adapters: Adapter[], url: string): { adapter: Adapter; page: Page } | null {
+  for (const adapter of adapters)
+    for (const page of adapter.pages)
+      if (new RegExp(page.match).test(url)) return { adapter, page };
+  return null;
+}
+
+export function waitForSelector(doc: Document, sel: string, timeout = 8000): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (doc.querySelector(sel)) return resolve(true);
+    const t0 = Date.now();
+    const id = setInterval(() => {
+      if (doc.querySelector(sel)) { clearInterval(id); resolve(true); }
+      else if (Date.now() - t0 > timeout) { clearInterval(id); resolve(false); }
+    }, 150);
+  });
+}
+
+/** Run one adapter page. Item mode returns one record, cart mode one per row that has a name or url. */
+export function runPage(page: Page, doc: Document, url: string): Partial<Extracted>[] {
+  if (page.type === 'item') return [runFields(page.fields, { doc, url, root: doc })];
+  return [...doc.querySelectorAll(page.row!)]
+    .map((row) => runFields(page.fields, { doc, url, root: row }))
+    .filter((r) => r.name || r.url);
+}
+
+export const fill = (p: Partial<Extracted>): Extracted => ({ ...emptyExtracted(), ...p });

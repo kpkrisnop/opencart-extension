@@ -1,0 +1,224 @@
+{
+  "site": "homepro.co.th",
+  "version": 4,
+  "notes": "Server-rendered. Item page: JSON-LD Product (English name and description, 447px images) plus Thai visible name and 1000px gallery. Specs: the table rows tr.pdp-FT_*. No variant markup exists in the saved pages (the delivery 'option' blocks are not variants), so no variants are read: a guess here could save a wrong choice. Cart page: real cart list (.cart-list-item.ga-cart-item); the header mini-cart on every page duplicates it and is not used. Seller: HomePro unless the cart row says a marketplace shop.",
+  "pages": [
+    {
+      "type": "item",
+      "match": "^https://www\\.homepro\\.co\\.th/p/(\\d+)",
+      "notes": "Verified by fixture item-2 (no variants). Quantity: input.quantity-input with id ending -quantity; empty gives no quantity.",
+      "fields": {
+        "productId": [
+          {
+            "from": "url",
+            "pattern": "/p/(\\d+)"
+          }
+        ],
+        "url": [
+          {
+            "from": "url",
+            "pattern": "^(https://www\\.homepro\\.co\\.th/p/\\d+)"
+          }
+        ],
+        "name": [
+          {
+            "from": "css",
+            "sel": ".prd-name h1"
+          },
+          {
+            "from": "meta",
+            "name": "og:title"
+          },
+          {
+            "from": "jsonld",
+            "path": "name"
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": ".prd-price .discount-price .amount"
+          },
+          {
+            "from": "css",
+            "sel": ".prd-price .price .amount"
+          },
+          {
+            "from": "jsonld",
+            "path": "offers.price"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": ".prd-price .original-price .amount"
+          }
+        ],
+        "currency": [
+          {
+            "from": "jsonld",
+            "path": "offers.priceCurrency"
+          },
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "images": [
+          {
+            "from": "css",
+            "sel": "img.image-index",
+            "attr": "src",
+            "all": true
+          },
+          {
+            "from": "jsonld",
+            "path": "image",
+            "all": true
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "input.quantity-input[id$=\"-quantity\"]",
+            "attr": "value"
+          }
+        ],
+        "sku": [
+          {
+            "from": "jsonld",
+            "path": "sku"
+          }
+        ],
+        "seller": [
+          {
+            "from": "const",
+            "value": "HomePro"
+          }
+        ],
+        "specs": [
+          {
+            "from": "css",
+            "sel": "tr[class^=\"pdp-FT_\"]",
+            "all": true,
+            "pair": {
+              "label": "td:first-child",
+              "value": "td:last-child"
+            }
+          }
+        ],
+        "description": [
+          {
+            "from": "jsonld",
+            "path": "description"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cart",
+      "match": "^https://www\\.homepro\\.co\\.th/cart",
+      "row": ".cart-list-item.ga-cart-item",
+      "fields": {
+        "name": [
+          {
+            "from": "css",
+            "sel": ".detail .name"
+          },
+          {
+            "from": "css",
+            "sel": "img.main-img",
+            "attr": "alt"
+          }
+        ],
+        "productId": [
+          {
+            "from": "css",
+            "sel": ".detail .sku"
+          },
+          {
+            "from": "css",
+            "sel": "a[href*=\"/p/\"]",
+            "attr": "href",
+            "transform": [
+              {
+                "re": "/p/(\\d+)"
+              }
+            ]
+          }
+        ],
+        "url": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/p/\"]",
+            "attr": "href",
+            "transform": [
+              "strip-query"
+            ]
+          }
+        ],
+        "image": [
+          {
+            "from": "css",
+            "sel": "img.main-img",
+            "attr": "src",
+            "transform": [
+              {
+                "re": "^(.*)/\\d+x\\d+/(.*)$",
+                "to": "$1/447x447/$2"
+              }
+            ]
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": ".cart-product-price .price .amount"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": ".cart-product-price .original-price .amount"
+          },
+          {
+            "from": "css",
+            "sel": ".detail .original-price .amount"
+          }
+        ],
+        "currency": [
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "input.quantity-input",
+            "attr": "value"
+          },
+          {
+            "from": "css",
+            "sel": "input.qty",
+            "attr": "value"
+          }
+        ],
+        "seller": [
+          {
+            "from": "css",
+            "sel": "input[name=\"cartitem_sel\"]",
+            "attr": "data-shop",
+            "transform": [
+              {
+                "re": "^0$",
+                "to": "HomePro"
+              }
+            ]
+          }
+        ]
+      },
+      "notes": "Seller: the row's checkbox says data-shop=0 in both saved rows, read as HomePro itself (an assumption, no marketplace row was saved); any other value gives no seller instead of a wrong one."
+    }
+  ]
+}

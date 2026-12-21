@@ -1,0 +1,20 @@
+import { defineConfig } from 'wxt';
+
+// OPENCART_FIXED_ID=1: the same extension with a fixed id, in a folder of its own (docs/fixed-id.md). A different id means a
+// different, empty list, so this must never reach .output/chrome-mv3. The key is a public key: safe to commit.
+const fixedId = process.env.OPENCART_FIXED_ID === '1';
+const PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyCD57ryrAG6wv+BFqrNUDzn1XvrdlghePJrXxgaqzAm2X/w3HZ4M4G9c9ZiRUYLkvU8SbzLUAevrgZxv0BjfaW0rDS0uJGkYQ+NAyo3MERJTqm3vMFT0R9urLv4Dm31lirHL2atfwz3ifCzOxj4qDASztzlRr6RfXkZ7+wBh+yycnHMrnuEOlAKCnK4e9opNsmqb6HMVYo+wLiETyDAV6eHqGpeC3HpaSVSk+zggboqZKhHvFmrUnVwAMa1VRoWqgxBzqUTEI2nzlPKrXAgTEzv7YOZeG3LUojHiyiLXRGHf1T1M5M/gstbqoM9MUa1pJd1urUDB42xTXlhy9uRE+wIDAQAB';
+
+export default defineConfig({
+  srcDir: 'src',
+  outDir: fixedId ? '.output-fixed-id' : '.output',
+  manifest: {
+    name: 'OpenCart',
+    description: 'Save products from any shop into one list, with tags and projects.',
+    // <all_urls>: extraction runs on any shop the user opens, and "Open all" injects the variant/qty overlay.
+    permissions: ['storage', 'scripting', 'tabs', 'downloads', 'sidePanel'],
+    host_permissions: ['<all_urls>'],
+    action: { default_title: 'Save to OpenCart' },
+    ...(fixedId && { key: PUBLIC_KEY }),
+  },
+});

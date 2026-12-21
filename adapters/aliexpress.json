@@ -1,0 +1,290 @@
+{
+  "site": "aliexpress.com",
+  "version": 4,
+  "notes": "SPA. Hosts th./www. etc redirect; canonical is https://www.aliexpress.com/item/<id>.html. Class names carry build hashes, so selectors use [class*=\"prefix--name\"].",
+  "pages": [
+    {
+      "type": "item",
+      "match": "^https://([a-z]{2,3}\\.)?aliexpress\\.(com|us)/item/(\\d+)\\.html",
+      "waitFor": {
+        "sel": "[class*=\"price-default--current\"], [class*=\"price--current\"]",
+        "timeout": 10000
+      },
+      "fields": {
+        "productId": [
+          {
+            "from": "url",
+            "pattern": "/item/(\\d+)\\.html"
+          }
+        ],
+        "url": [
+          {
+            "from": "url",
+            "pattern": "/item/(\\d+)\\.html",
+            "transform": [
+              {
+                "re": "(\\d+)",
+                "to": "https://www.aliexpress.com/item/$1.html"
+              }
+            ]
+          }
+        ],
+        "name": [
+          {
+            "from": "css",
+            "sel": "[class*=\"title--wrap\"] h1"
+          },
+          {
+            "from": "css",
+            "sel": "h1[data-pl=\"product-title\"]"
+          },
+          {
+            "from": "css",
+            "sel": "h1"
+          },
+          {
+            "from": "jsonld",
+            "path": "name"
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": ".pdp-info-right [class*=\"price-default--current\"]"
+          },
+          {
+            "from": "css",
+            "sel": "[class*=\"price--current\"]"
+          },
+          {
+            "from": "jsonld",
+            "path": "offers.price"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": ".pdp-info-right [class*=\"price-default--original\"]"
+          },
+          {
+            "from": "css",
+            "sel": "[class*=\"price--original\"]"
+          }
+        ],
+        "currency": [
+          {
+            "from": "jsonld",
+            "path": "offers.priceCurrency"
+          },
+          {
+            "from": "meta",
+            "name": "product:price:currency"
+          }
+        ],
+        "images": [
+          {
+            "from": "jsonld",
+            "path": "image",
+            "all": true
+          },
+          {
+            "from": "meta",
+            "name": "og:image"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": "[class*=\"sku-item--title\"]",
+            "all": true,
+            "transform": [
+              "collapse",
+              {
+                "re": "^([^:：]+[:：]\\s*[^\\s:：].*)$"
+              }
+            ]
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": ".pdp-body-top-right input.comet-v2-input-number-input",
+            "attr": "value"
+          }
+        ],
+        "seller": [
+          {
+            "from": "css",
+            "sel": "[class*=\"store-info--name\"] a"
+          },
+          {
+            "from": "css",
+            "sel": "[class*=\"store-detail--storeName\"]",
+            "transform": [
+              {
+                "re": "^(.*?)\\s*(\\((Trader|Business|Individual)\\))?$"
+              }
+            ]
+          }
+        ],
+        "description": [
+          {
+            "from": "jsonld",
+            "path": "description"
+          }
+        ],
+        "specs": [
+          {
+            "from": "css",
+            "sel": "[class*=\"specification--prop\"]",
+            "all": true,
+            "pair": {
+              "label": "[class*=\"specification--title\"]",
+              "value": "[class*=\"specification--desc\"]"
+            }
+          }
+        ]
+      },
+      "notes": "Verified on fixtures/aliexpress/item-1 (one option group) and item-2 (none). Quantity: the number box in the right column. Specs: the specification table, absent on item-2 (stays empty). Description: JSON-LD only; the page text is lazy-loaded and not captured. Not verified: two option groups (the saved pages have at most one). A group still showing only its name (\"Color:\") gives nothing."
+    },
+    {
+      "type": "cart",
+      "match": "^https://([a-z]{2,3}\\.)?aliexpress\\.(com|us)/p/shoppingcart",
+      "waitFor": {
+        "sel": ".cart-product",
+        "timeout": 10000
+      },
+      "row": ".cart-product",
+      "notes": "Row picture: a background-image on .cart-product-img (a div, not an <img>), read from its style; the CDN size suffix (_220x220q75.jpg_.avif) is cut to get the original .jpg, as on the item page. The <img> tags in a row are badges and icons.",
+      "fields": {
+        "name": [
+          {
+            "from": "css",
+            "sel": ".cart-product-name-title"
+          },
+          {
+            "from": "css",
+            "sel": ".cart-product-name-title",
+            "attr": "title"
+          }
+        ],
+        "productId": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/item/\"]",
+            "attr": "href",
+            "transform": [
+              {
+                "re": "/item/(\\d+)\\.html"
+              }
+            ]
+          }
+        ],
+        "url": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/item/\"]",
+            "attr": "href",
+            "transform": [
+              {
+                "re": "/item/(\\d+)\\.html",
+                "to": "https://www.aliexpress.com/item/$1.html"
+              }
+            ]
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": "[class*=\"cart-product-price-activity\"]",
+            "attr": "aria-label"
+          },
+          {
+            "from": "css",
+            "sel": ".cart-product-price-text"
+          },
+          {
+            "from": "css",
+            "sel": "[class*=\"cart-product-price\"]"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": ".cart-product-price-s",
+            "attr": "aria-label"
+          },
+          {
+            "from": "css",
+            "sel": ".cart-product-price-s"
+          }
+        ],
+        "currency": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/item/\"]",
+            "attr": "href",
+            "transform": [
+              "decode-uri",
+              {
+                "re": "!([A-Z]{3})!"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": ".cart-product-price-activity",
+            "attr": "aria-label",
+            "transform": [
+              {
+                "re": "฿",
+                "to": "THB"
+              }
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": ".skuStr",
+            "attr": "title"
+          },
+          {
+            "from": "css",
+            "sel": ".skuStr"
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "input.comet-v2-input-number-input",
+            "attr": "value"
+          },
+          {
+            "from": "css",
+            "sel": "input[aria-label=\"number\"]",
+            "attr": "value"
+          }
+        ],
+        "seller": [
+          {
+            "from": "css",
+            "sel": ".cart-product-shop-name"
+          }
+        ],
+        "image": [
+          {
+            "from": "css",
+            "sel": ".cart-product-img",
+            "attr": "style",
+            "transform": [
+              {
+                "re": "url\\(\\W*(https?:[^\"')]+?\\.(?:jpe?g|png|webp))(?:_[^\"')]*)?\\W*\\)"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

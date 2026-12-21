@@ -1,0 +1,43 @@
+/* Chips: Notion's ten colour names. Text on its background is at least 4.5:1 in light and dark (tests/picker.test.ts checks it). */
+.chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; line-height: 22px; font-weight: 500; white-space: nowrap; background: var(--chip-bg); color: var(--chip-fg); }
+.chip-name { overflow: hidden; text-overflow: ellipsis; max-width: 18ch; }
+.chip.proj { font-weight: 600; }
+.chip-x { all: unset; cursor: pointer; margin-right: -4px; padding: 0 3px; border-radius: 8px; opacity: .7; line-height: 20px; }
+.chip-x:hover { opacity: 1; background: color-mix(in srgb, currentColor 18%, transparent); }
+.c-default { --chip-bg: #e9e9e7; --chip-fg: #2f2d29; }
+.c-gray { --chip-bg: #e3e2e0; --chip-fg: #32302c; }
+.c-brown { --chip-bg: #eee0da; --chip-fg: #442a1e; }
+.c-orange { --chip-bg: #fadec9; --chip-fg: #5c3b23; }
+.c-yellow { --chip-bg: #fdecc8; --chip-fg: #4d3f1f; }
+.c-green { --chip-bg: #dbeddb; --chip-fg: #1c3829; }
+.c-blue { --chip-bg: #d3e5ef; --chip-fg: #183347; }
+.c-purple { --chip-bg: #e8deee; --chip-fg: #412454; }
+.c-pink { --chip-bg: #f5e0e9; --chip-fg: #5c1e3a; }
+.c-red { --chip-bg: #ffe2dd; --chip-fg: #5d1715; }
+@media (prefers-color-scheme: dark) {
+  .c-default { --chip-bg: #373737; --chip-fg: #e6e6e4; }
+  .c-gray { --chip-bg: #454b4e; --chip-fg: #e6e6e4; }
+  .c-brown { --chip-bg: #603b2c; --chip-fg: #f5e6df; }
+  .c-orange { --chip-bg: #7a4519; --chip-fg: #fbe9d9; }
+  .c-yellow { --chip-bg: #6f4f1a; --chip-fg: #fff3d6; }
+  .c-green { --chip-bg: #2b593f; --chip-fg: #dff5e6; }
+  .c-blue { --chip-bg: #28456c; --chip-fg: #dbeafc; }
+  .c-purple { --chip-bg: #492f64; --chip-fg: #eadcf8; }
+  .c-pink { --chip-bg: #69314c; --chip-fg: #fbe3ee; }
+  .c-red { --chip-bg: #6e3630; --chip-fg: #ffe3de; }
+}
+
+/* The picker: a box with chips and a text field, and a menu under it. */
+.pk { position: relative; min-width: 0; display: grid; gap: 3px; }
+.pk-cap { font-size: 12px; opacity: .7; }
+.pk-box { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 36px; padding: 4px 6px; border: 1px solid var(--control, var(--line)); border-radius: 6px; background: var(--surface, transparent); cursor: text; min-width: 0; }
+.pk-box:focus-within { outline: 2px solid var(--chart-3, var(--focus)); outline-offset: 1px; }
+.pk .pk-box .pk-input { all: unset; box-sizing: border-box; flex: 1 1 60px; min-width: 60px; height: 24px; padding: 0 2px; font: inherit; color: inherit; }
+.pk .pk-box .pk-input::placeholder { color: inherit; opacity: .5; }
+.pk-menu { position: fixed; z-index: 50; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface, Canvas); color: inherit; border: 1px solid var(--control, var(--line)); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .2); font-size: 13px; }
+.pk-menu[hidden] { display: none; }
+.pk-opt { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 8px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.pk-opt[aria-selected=true] { background: color-mix(in srgb, currentColor 12%, transparent); }
+.pk-opt[aria-disabled=true] { cursor: default; opacity: .6; }
+.pk-opt .chip { flex: 0 1 auto; }
+.pk-new { opacity: .75; white-space: nowrap; }

@@ -1,0 +1,282 @@
+{
+  "site": "shopee.co.th",
+  "version": 4,
+  "notes": "SPA with obfuscated, rotating class names: selectors lean on structure, aria labels, a11y headings, image alts and the -i.<shopid>.<itemid> link pattern. productId = <shopid>.<itemid>, url = https://shopee.co.th/product/<shopid>/<itemid> on both page types.",
+  "pages": [
+    {
+      "type": "item",
+      "match": "^https://shopee\\.co\\.th/([^?#]+-i\\.\\d+\\.\\d+|product/\\d+/\\d+)",
+      "waitFor": {
+        "sel": "section[aria-live=\"polite\"], [class*=\"product-price\"], h1",
+        "timeout": 12000
+      },
+      "notes": "Verified on fixtures/shopee/item-1 (two option groups, quantity 3). Variants: one entry per option group that has a selected button; the quantity group (no button) is skipped. Specs: the category row is a breadcrumb that reads as one glued text, so it is left out (the pair value must not contain an icon). qty is the box's live value. Description: JSON-LD first, page text as fallback. Seller: JSON-LD, else the name beside the shop picture. Not verified: an item with no choice made yet (Shopee needs one) and a discounted price.",
+      "fields": {
+        "productId": [
+          {
+            "from": "url",
+            "transform": [
+              {
+                "re": "(?:-i\\.|/product/)(\\d+)[./](\\d+)",
+                "to": "$1.$2"
+              }
+            ]
+          }
+        ],
+        "url": [
+          {
+            "from": "url",
+            "transform": [
+              {
+                "re": "(?:-i\\.|/product/)(\\d+)[./](\\d+)",
+                "to": "https://shopee.co.th/product/$1/$2"
+              }
+            ]
+          }
+        ],
+        "name": [
+          {
+            "from": "jsonld",
+            "path": "name"
+          },
+          {
+            "from": "css",
+            "sel": "h1"
+          },
+          {
+            "from": "meta",
+            "name": "og:title",
+            "transform": [
+              {
+                "re": "^(.*?)(?:\\s*\\|\\s*Shopee.*)?$"
+              }
+            ]
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": "section[aria-live=\"polite\"] [class*=\"price\"]:not([class*=\"original\"])",
+            "transform": [
+              {
+                "re": "฿\\s*([\\d,.]+)"
+              }
+            ]
+          },
+          {
+            "from": "text-regex",
+            "sel": "section[aria-live=\"polite\"]",
+            "pattern": "฿\\s*([\\d,.]+)"
+          },
+          {
+            "from": "jsonld",
+            "path": "offers.price"
+          },
+          {
+            "from": "jsonld",
+            "path": "offers.lowPrice"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": "section[aria-live=\"polite\"] [class*=\"original\"], section[aria-live=\"polite\"] del"
+          }
+        ],
+        "currency": [
+          {
+            "from": "jsonld",
+            "path": "offers.priceCurrency"
+          },
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "images": [
+          {
+            "from": "jsonld",
+            "path": "image",
+            "all": true
+          },
+          {
+            "from": "meta",
+            "name": "og:image"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": "section:has(> h2)",
+            "all": true,
+            "pair": {
+              "label": "h2, label",
+              "value": "button.selection-box-selected, button.product-variation--selected, button[aria-checked=\"true\"], button[aria-pressed=\"true\"]"
+            }
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "input[role=\"spinbutton\"]",
+            "attr": "value"
+          }
+        ],
+        "seller": [
+          {
+            "from": "jsonld",
+            "path": "offers.seller.name"
+          },
+          {
+            "from": "css",
+            "sel": "a:has(img[alt=\"click here to visit shop\"]) + div > div:first-child"
+          }
+        ],
+        "specs": [
+          {
+            "from": "css",
+            "sel": "section:has(> h2) div:has(> h3)",
+            "all": true,
+            "pair": {
+              "label": "h3",
+              "value": "h3 + *:not(:has(img))"
+            }
+          }
+        ],
+        "description": [
+          {
+            "from": "jsonld",
+            "path": "description"
+          },
+          {
+            "from": "css",
+            "sel": "section:has(> h2) p",
+            "all": true,
+            "join": "\n"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cart",
+      "match": "^https://shopee\\.co\\.th/cart(?:[/?#]|$)",
+      "waitFor": {
+        "sel": ".shopee-input-quantity",
+        "timeout": 12000
+      },
+      "row": "div:has(> h4.a11y-hidden):has(.shopee-input-quantity)",
+      "notes": "Row = the block holding the a11y heading and a quantity input (recommendations below the cart have no quantity input). Unit price = the block just before the quantity block; the last price in it is the current one. The order \"original first\" when discounted is ASSUMED: no fixture row is discounted.",
+      "fields": {
+        "name": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"-i.\"][title]",
+            "attr": "title"
+          },
+          {
+            "from": "css",
+            "sel": "a[href*=\"-i.\"]"
+          }
+        ],
+        "url": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"-i.\"]",
+            "attr": "href",
+            "transform": [
+              "decode-uri",
+              {
+                "re": "(?:-i\\.|/product/)(\\d+)[./](\\d+)",
+                "to": "https://shopee.co.th/product/$1/$2"
+              }
+            ]
+          }
+        ],
+        "productId": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"-i.\"]",
+            "attr": "href",
+            "transform": [
+              "decode-uri",
+              {
+                "re": "(?:-i\\.|/product/)(\\d+)[./](\\d+)",
+                "to": "$1.$2"
+              }
+            ]
+          }
+        ],
+        "image": [
+          {
+            "from": "css",
+            "sel": "img[alt=\"product image\"]",
+            "attr": "src"
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": "div:has(+ div > .shopee-input-quantity)",
+            "transform": [
+              {
+                "re": "^.*฿\\s*([\\d,.]+)"
+              }
+            ]
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": "div:has(+ div > .shopee-input-quantity)",
+            "transform": [
+              {
+                "re": "^\\s*฿\\s*([\\d,.]+)\\s*฿"
+              }
+            ]
+          }
+        ],
+        "currency": [
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": "button > div:nth-child(2)"
+          },
+          {
+            "from": "text-regex",
+            "pattern": "ตัวเลือกสินค้า:\\s*(.+?)\\s*฿"
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": ".shopee-input-quantity input",
+            "attr": "value"
+          }
+        ],
+        "seller": [
+          {
+            "from": "css",
+            "closest": "section:has(> h3.a11y-hidden)",
+            "sel": "a[href*=\"entryPoint=cart\"] span"
+          },
+          {
+            "from": "css",
+            "closest": "section:has(> h3.a11y-hidden)",
+            "sel": "input[aria-label*=\"select all products in\"]",
+            "attr": "aria-label",
+            "transform": [
+              {
+                "re": "select all products in\\s+(.+)$"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

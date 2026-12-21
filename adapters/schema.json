@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "site": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "notes": {
+      "type": "string"
+    },
+    "pages": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "item",
+              "cart"
+            ]
+          },
+          "match": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "waitFor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "sel": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "sel"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "row": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "name",
+                "price",
+                "currency",
+                "originalPrice",
+                "image",
+                "images",
+                "variants",
+                "specs",
+                "sku",
+                "qty",
+                "seller",
+                "url",
+                "productId",
+                "description"
+              ]
+            },
+            "additionalProperties": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "css",
+                      "jsonld",
+                      "meta",
+                      "script-json",
+                      "text-regex",
+                      "url",
+                      "const"
+                    ]
+                  },
+                  "sel": {
+                    "type": "string"
+                  },
+                  "attr": {
+                    "type": "string"
+                  },
+                  "all": {
+                    "type": "boolean"
+                  },
+                  "join": {
+                    "type": "string"
+                  },
+                  "closest": {
+                    "type": "string"
+                  },
+                  "pair": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      },
+                      "labelAttr": {
+                        "type": "string"
+                      },
+                      "valueAttr": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "pattern": {
+                    "type": "string"
+                  },
+                  "group": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "flags": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  },
+                  "transform": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "trim",
+                            "collapse",
+                            "price",
+                            "number",
+                            "int",
+                            "abs-url",
+                            "strip-query",
+                            "lower",
+                            "upper",
+                            "first-line",
+                            "decode-uri"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "re": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            },
+                            "flags": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "re"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "match",
+          "fields"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "site",
+    "version",
+    "pages"
+  ],
+  "additionalProperties": false
+}

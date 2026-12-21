@@ -1,0 +1,89 @@
+import './sync.css';
+import { liveQuery } from 'dexie';
+import { deleteItems } from '../lib/db';
+import { send } from '../lib/messages';
+import { getConfig } from '../sinks/notion';
+import { getState, STATE, waiting, type SyncState } from '../sinks/sync';
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: Node[]) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+};
+/** Set only when it changed, so a screen reader does not repeat it every minute. */
+const say = (e: HTMLElement, text: string) => { if (e.textContent !== text) e.textContent = text; e.hidden = !text; };
+
+const when = (iso: string) => {
+  const d = new Date(iso), time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + time;
+};
+
+/** What is wrong, in plain words. Names come from shop pages and Notion, so this is shown as text only. */
+export function problems(st: SyncState): string {
+  const failed = st.failed.slice(0, 3).map((f) => (f.name ? `"${f.name.slice(0, 60)}": ` : '') + f.error);
+  return [
+    st.error,
+    st.missing.length && `Notion has no usable column ${st.missing.map((c) => `"${c}"`).join(', ')}. Someone renamed, deleted or changed it. Change it back in Notion, or choose the database again in Settings. The other columns still sync.`,
+    failed.length && `${st.failed.length} item${st.failed.length === 1 ? '' : 's'} could not be synced and will be tried again. ${failed.join(' ')}`,
+  ].filter(Boolean).join(' ');
+}
+
+/** Status line with Refresh and errors; hidden while Notion is not connected. read: also read Notion now and every minute while the page is visible. */
+export function mountSync({ read }: { read: boolean }) {
+  const state = el('span', { 'data-testid': 'sync-state' });
+  const button = el('button', { type: 'button', class: 'btn ghost', 'data-testid': 'sync-refresh' });
+  button.textContent = 'Refresh';
+  const error = el('p', { class: 'sync-error', role: 'alert', 'data-testid': 'sync-error' });
+  const box = el('div', { class: 'sync', 'data-testid': 'sync' }, el('div', { class: 'sync-line' }, state, button), error);
+  box.hidden = true;
+
+  let ds: string | null = null, left = 0, sub: { unsubscribe(): void } | undefined;
+  async function draw() {
+    const at = ds;
+    if (!at) return;
+    const st = await getState(at);
+    if (at !== ds) return;
+    say(state, [st.at ? `Notion: last synced ${when(st.at)}` : 'Notion: not synced yet', left ? `${left} change${left === 1 ? '' : 's'} waiting` : ''].filter(Boolean).join(' · '));
+    say(error, problems(st));
+  }
+  const ask = (m: { full?: boolean; maxAge?: number }) => (ds ? send({ type: 'sync', ...m }).catch(() => {}) : Promise.resolve());
+  const open = () => { if (read && document.visibilityState === 'visible') ask({ full: true, maxAge: 10_000 }); };
+  async function connect() {
+    const c = await getConfig(), now = (c?.token && c.dataSourceId) || null;
+    if (now === ds) return;
+    ds = now;
+    box.hidden = !ds;
+    sub?.unsubscribe();
+    if (!ds) return;
+    const at = ds;
+    sub = liveQuery(() => waiting(at)).subscribe({ next: (ids) => { left = ids.length; draw(); }, error: () => {} });
+    draw();
+    open();
+  }
+  button.onclick = async () => {
+    button.disabled = true;
+    button.textContent = 'Refreshing…';
+    await ask({ full: true });
+    button.disabled = false;
+    button.textContent = 'Refresh';
+    draw();
+  };
+  browser.storage.onChanged.addListener((changes) => {
+    if ('notion' in changes) connect();
+    if (Object.keys(changes).some((k) => k.startsWith(STATE))) draw();
+  });
+  if (read) {
+    document.addEventListener('visibilitychange', open);
+    setInterval(() => { if (document.visibilityState === 'visible') ask({ maxAge: 50_000 }); }, 60_000);
+  }
+  connect();
+  return { el: box, connected: () => !!ds };
+}
+
+/** Delete lines here and, when Notion is connected, move their rows to its trash. */
+export async function removeItems(ids: string[]) {
+  const c = await getConfig();
+  await deleteItems(ids, c?.token ? c.dataSourceId : null);
+  send({ type: 'sync' }).catch(() => {});
+}

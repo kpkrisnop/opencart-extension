@@ -1,0 +1,5 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": { "resolveJsonModule": true, "noEmit": true },
+  "include": [".wxt/wxt.d.ts", "src", "tests", "e2e", "scripts", "*.ts"]
+}

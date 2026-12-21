@@ -1,0 +1,242 @@
+{
+  "site": "thaiwatsadu.com",
+  "version": 4,
+  "notes": "Next.js. Do NOT read __NEXT_DATA__: it keeps the first product when the shopper moves to another one without a reload. The URL, the head tags (JSON-LD, canonical) and the visible page follow the shopper. Variant groups: `div.mt-1` with a grey label and a row of chips; the selected chip has bg-primary, a group with nothing selected gives nothing. Specs: the 'ข้อมูลเฉพาะสินค้า' rows in #AboutProduct; description: the text block of #AboutProduct (JSON-LD holds it as HTML). Quantity: the only input with aria-label Quantity; an empty box gives no quantity. Pictures: pim.thaiwatsadu.com answers plain curl requests with 403 (Cloudflare); the shop's own page loads every picture through its own /_next/image. Only one Thaiwatsadu store, so seller is a constant.",
+  "pages": [
+    {
+      "type": "item",
+      "match": "^https://www\\.thaiwatsadu\\.com/(th|en)/product/",
+      "fields": {
+        "productId": [
+          {
+            "from": "url",
+            "pattern": "-(\\d{5,})(?:[?#]|$)"
+          },
+          {
+            "from": "jsonld",
+            "path": "sku"
+          }
+        ],
+        "url": [
+          {
+            "from": "css",
+            "sel": "link[rel=canonical]",
+            "attr": "href"
+          },
+          {
+            "from": "url",
+            "transform": [
+              "strip-query"
+            ]
+          }
+        ],
+        "name": [
+          {
+            "from": "css",
+            "sel": "h1[class*=\"prname\"]"
+          },
+          {
+            "from": "jsonld",
+            "path": "name"
+          },
+          {
+            "from": "css",
+            "sel": "h1"
+          }
+        ],
+        "price": [
+          {
+            "from": "jsonld",
+            "path": "offers.price"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": "div.line-through.text-lg"
+          }
+        ],
+        "currency": [
+          {
+            "from": "jsonld",
+            "path": "offers.priceCurrency"
+          },
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "images": [
+          {
+            "from": "jsonld",
+            "path": "image",
+            "all": true
+          },
+          {
+            "from": "meta",
+            "name": "og:image"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": "div.mt-1:has(> div.text-grayDark + div.flex-wrap)",
+            "all": true,
+            "pair": {
+              "label": "div.text-grayDark",
+              "value": "div.flex-wrap > div.bg-primary"
+            }
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "input[aria-label=\"Quantity\"]",
+            "attr": "value"
+          }
+        ],
+        "sku": [
+          {
+            "from": "jsonld",
+            "path": "sku"
+          }
+        ],
+        "seller": [
+          {
+            "from": "const",
+            "value": "ไทวัสดุ"
+          }
+        ],
+        "specs": [
+          {
+            "from": "css",
+            "sel": "#AboutProduct h2 ~ div.flex",
+            "all": true,
+            "pair": {
+              "label": "div:first-child",
+              "value": "div + div"
+            }
+          }
+        ],
+        "description": [
+          {
+            "from": "css",
+            "sel": "#AboutProduct div.leading-5"
+          },
+          {
+            "from": "jsonld",
+            "path": "description"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cart",
+      "match": "^https://www\\.thaiwatsadu\\.com/(th|en)/cart(?:[/?#]|$)",
+      "verified": false,
+      "waitFor": {
+        "sel": "a[href*=\"/product/\"]",
+        "timeout": 10000
+      },
+      "notes": "UNVERIFIED: no cart fixture (cart was empty at capture). Row = any block holding one product link plus a quantity input; product id is the trailing digits of the product slug, same as the item page. The quantity is null when no box is found, never 1. The variants selector is a guess on class names: remove it if a real cart shows it reading wrong text.",
+      "row": "[class*=\"cartItem\"], [class*=\"cart-item\"], [class*=\"CartItem\"], [class*=\"cart_item\"]",
+      "fields": {
+        "name": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/product/\"][class*=\"name\"]"
+          },
+          {
+            "from": "css",
+            "sel": "[class*=\"prname\"], [class*=\"productName\"], [class*=\"product-name\"]"
+          },
+          {
+            "from": "css",
+            "sel": "a[href*=\"/product/\"]",
+            "attr": "title"
+          },
+          {
+            "from": "css",
+            "sel": "a[href*=\"/product/\"]"
+          }
+        ],
+        "url": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/product/\"]",
+            "attr": "href",
+            "transform": [
+              "strip-query"
+            ]
+          }
+        ],
+        "productId": [
+          {
+            "from": "css",
+            "sel": "a[href*=\"/product/\"]",
+            "attr": "href",
+            "transform": [
+              "strip-query",
+              {
+                "re": "-(\\d{5,})$"
+              }
+            ]
+          }
+        ],
+        "image": [
+          {
+            "from": "css",
+            "sel": "img[src*=\"pim.thaiwatsadu.com\"]",
+            "attr": "src"
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": "[class*=\"price\"]:not([class*=\"line-through\"]):not(del)"
+          },
+          {
+            "from": "text-regex",
+            "pattern": "฿\\s*([\\d,]+(?:\\.\\d+)?)"
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": "del, [class*=\"line-through\"]"
+          }
+        ],
+        "currency": [
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": "[class*=\"attr\"], [class*=\"option\"]"
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "input[aria-label=\"Quantity\"]",
+            "attr": "value"
+          },
+          {
+            "from": "css",
+            "sel": "input[type=number], input[name*=\"qty\" i], input[class*=\"qty\" i]",
+            "attr": "value"
+          }
+        ],
+        "seller": [
+          {
+            "from": "const",
+            "value": "ไทวัสดุ"
+          }
+        ]
+      }
+    }
+  ]
+}
