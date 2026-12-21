@@ -1,6 +1,6 @@
 {
   "name": "opencart",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "type": "module",
   "description": "Save products from any shop into one list (Chrome MV3 extension)",
