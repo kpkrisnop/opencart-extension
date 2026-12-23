@@ -29,7 +29,7 @@ function read(row: any): Item | string {
   return `${i.path.join('.')}: ${i.message}`;
 }
 
-/** Add the items of a JSON export (V1 or V2) to the list. For an id that is already there the newer updatedAt wins. Bad rows are skipped and reported. */
+/** Add the items of a JSON export (V1 or V2) to the list. For an id that is already there the newer updatedAt wins, but "bought" on either side stays: losing it means buying twice. Bad rows are skipped and reported. */
 export async function importItems(text: string, database: OpenCartDB = db): Promise<ImportReport> {
   let rows: unknown;
   try { rows = JSON.parse(text); } catch { throw new Error('This is not a JSON file.'); }
@@ -46,8 +46,9 @@ export async function importItems(text: string, database: OpenCartDB = db): Prom
   await database.transaction('rw', database.items, async () => {
     for (const it of good) {
       const old = await database.items.get(it.id);
-      if (old && Date.parse(it.updatedAt) <= Date.parse(old.updatedAt)) { out.unchanged++; continue; }
-      await database.items.put(it);
+      const newer = !old || Date.parse(it.updatedAt) > Date.parse(old.updatedAt), bought = [it.status, old?.status].includes('bought');
+      if (!newer && (!bought || old.status === 'bought')) { out.unchanged++; continue; }
+      await database.items.put(!newer ? { ...old, status: 'bought', updatedAt: new Date().toISOString() } : bought ? { ...it, status: 'bought' } : it);
       out[old ? 'updated' : 'added']++;
       out.changed.push(it.id);
     }

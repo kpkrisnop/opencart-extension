@@ -366,6 +366,8 @@ async function sendItem(p: Pass, id: string) {
     try { after = readPage(await p.api('PATCH', '/pages/' + pageId, { properties }), p.title); } catch (e) {
       if (!(e instanceof NotionError)) throw e;
       if (!e.unsure && !e.busy) await db.rows.update(at, { sent: row.sent }); // refused: nothing was saved
+      // The same, but "sent" still tells who changed a value first. Not when an earlier try can have saved the status.
+      if (e.busy && (!row.sent?.keys.Status || row.sent.refused)) await db.rows.update(at, { 'sent.refused': true });
       if ((e.busy || e.unsure) && attempt < MAX_SENDS) { await pause(e, attempt); continue; }
       after = await trashedAfter(p, pageId, e);
     }
@@ -378,6 +380,8 @@ async function sendEdits(p: Pass) {
   for (const id of (await db.items.toCollection().primaryKeys()) as string[]) {
     const [item, row] = [await db.items.get(id), await db.rows.get([p.ds, id])]; // read now, not at the start: a long run must not send old values
     if (item && (!row || [...edited(item, row), ...behind(item, row)].some((c) => p.usable.has(c)))) await each(p, id, item.name, () => sendItem(p, id));
+    // Taken back, and too old to appear in Notion any more: it must not be mistaken for a later edit.
+    else if (row?.sent && !maybeMade(row.sent) && !p.failed.has(id)) await db.rows.update([p.ds, id], { sent: undefined });
   }
 }
 

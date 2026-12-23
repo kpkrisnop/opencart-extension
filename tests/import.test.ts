@@ -43,6 +43,22 @@ describe('JSON import', () => {
     expect(await put('2026-12-11T00:00:00.000Z')).toMatchObject({ updated: 1, changed: [mine.id] });
     expect((await d.items.get(mine.id))!.notes).toBe('file');
   });
+  it('"bought" stays, here or in the file, whichever is newer; the other fields follow the newer one', async () => {
+    const d = await open(name()), here = '2026-12-10T00:00:00.000Z', later = '2026-12-11T00:00:00.000Z', earlier = '2026-12-09T00:00:00.000Z';
+    const put = async (mine: Item['status'], file: Item['status'], updatedAt: string) => {
+      const it = v2('1', { status: mine, notes: 'mine', updatedAt: here });
+      await d.items.put(it);
+      const r = await importItems(JSON.stringify([{ ...it, status: file, notes: 'file', updatedAt }]), d), now = (await d.items.get(it.id))!;
+      return [now.status, now.notes, r.updated, r.changed.length];
+    };
+    for (const other of ['want', 'in-cart', 'dropped'] as const) {
+      expect(await put('bought', other, later)).toEqual(['bought', 'file', 1, 1]);
+      expect(await put('bought', other, earlier)).toEqual(['bought', 'mine', 0, 0]);
+      expect(await put(other, 'bought', later)).toEqual(['bought', 'file', 1, 1]);
+      expect(await put(other, 'bought', earlier)).toEqual(['bought', 'mine', 1, 1]);
+    }
+    expect(await put('want', 'dropped', later)).toEqual(['dropped', 'file', 1, 1]);
+  });
   it('bad rows are skipped with the reason, good ones are kept', async () => {
     const d = await open(name());
     const bad = [{ ...v2('js'), url: 'javascript:alert(1)' }, { ...v2('img'), images: ['data:text/html,x'] }, { ...v2('qty'), qty: '2' }, { ...v2('st'), status: 'x' }, { ...v2('at'), updatedAt: 'soon' }, null, 'x', { id: '' }];

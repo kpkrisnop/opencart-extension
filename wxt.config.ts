@@ -7,6 +7,7 @@ const PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyCD57ryrAG6wv+BF
 
 export default defineConfig({
   srcDir: 'src',
+  publicDir: 'src/public', // the icon; its drawing is in docs/icon/final
   outDir: fixedId ? '.output-fixed-id' : '.output',
   manifest: {
     name: 'OpenCart',
@@ -15,7 +16,7 @@ export default defineConfig({
     // alarms: the daily look for newer adapters, and a second try for a new line that Notion did not confirm.
     permissions: ['storage', 'scripting', 'tabs', 'downloads', 'sidePanel', 'alarms'],
     host_permissions: ['<all_urls>'],
-    action: { default_title: 'Save to OpenCart' },
+    action: { default_title: 'Save to OpenCart', default_icon: { 16: 'icon/16.png', 32: 'icon/32.png' } },
     ...(fixedId && { key: PUBLIC_KEY }),
   },
 });

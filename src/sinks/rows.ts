@@ -53,6 +53,9 @@ function saw(v: string): { name: string; price?: number } {
   return m ? { name: m[1]!, price: Number(m[2]!.replace(/,/g, '')) } : { name: v.trim() };
 }
 
+/** Also as people name the option: "Bought", "In cart". */
+const asStatus = (v: string) => STATUSES.find((s) => s === v.toLowerCase().replace(/\s+/g, '-'));
+
 export const FIELDS: Field[] = [
   { column: 'Name', type: 'title', out: (it) => clip(it.name, TEXT_MAX), take: (v) => (v.trim() ? { name: v } : null) },
   { column: 'URL', type: 'url', out: (it) => link(it.url), take: (v) => (isWeb(v) ? { url: v } : null) },
@@ -77,7 +80,7 @@ export const FIELDS: Field[] = [
     out: (it) => joinTags(...it.tags.map(choiceName).filter(Boolean)).slice(0, 100) },
   { column: 'Project', type: 'select', out: (it) => choiceName(it.project ?? ''), take: (v) => ({ project: v || null }) },
   { column: 'Status', type: 'select', options: { options: STATUSES.map((name) => ({ name })) }, out: (it) => it.status,
-    take: (v) => { const status = STATUSES.find((s) => s === v.toLowerCase().replace(/\s+/g, '-')); return status ? { status } : null; } },
+    take: (v) => { const status = asStatus(v); return status ? { status } : null; } },
   { column: 'Image', type: 'files', out: (it) => jpg(link(it.images[0])), take: (v, it) => (!v ? { images: [] } : isWeb(v) ? { images: [v, ...it.images.slice(1).filter((u) => u !== v)] } : null) },
   date('Captured At', 'capturedAt'),
   text('Notes', 'notes', ''),
@@ -188,7 +191,7 @@ export interface Row {
   /** Columns where Notion got a newer value that was not taken, because of an edit made here. When that is taken back, theirs counts. */
   missed?: string[];
 }
-export interface Sent { at: string; keys: Record<string, string> }
+export interface Sent { at: string; keys: Record<string, string>; /** Notion was busy: the status was certainly not saved. */ refused?: true }
 /** After this, a change whose answer never came is not expected to appear in Notion any more. */
 export const LATE_MS = 5 * 60_000;
 
@@ -224,8 +227,10 @@ function rekey(it: Item): Item {
  */
 export function merge(item: Item | undefined, row: Row | undefined, page: Page, ds: string, waiting?: 'newer' | 'older'): { item: Item; row: Row } {
   let it = item ?? blank(page);
-  const r: Row = { ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: { ...row?.seen }, mine: { ...row?.mine }, ...(row?.sent && { sent: { at: row.sent.at, keys: { ...row.sent.keys } } }) };
+  const r: Row = { ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: { ...row?.seen }, mine: { ...row?.mine }, ...(row?.sent && { sent: { ...row.sent, keys: { ...row.sent.keys } } }) };
   const done = (s: unknown) => s === 'bought' || s === 'dropped';
+  /** Of two that were set without knowing of each other, the higher one stays. */
+  const rank = (s: unknown) => (s === 'bought' ? 2 : done(s) ? 1 : 0);
   const empty = (v: Value) => v === null || v === '' || (Array.isArray(v) && !v.length);
   /** The price was taken from Notion: who saw it can then only come from there too. */
   let moved = false;
@@ -233,15 +238,17 @@ export function merge(item: Item | undefined, row: Row | undefined, page: Page, 
   // Stored before 1.4.0, which did not note what was missed.
   const early = !!row && r.seen[PRICE_BY] === undefined && r.mine[PRICE_BY] === undefined;
   for (const f of FIELDS) {
-    const c = f.column, v = page.cells[c];
-    if (v === undefined) continue;
-    const now = keyOf(f, v), local = localKey(f, it), sent = r.sent?.keys[c];
+    const c = f.column, raw = page.cells[c];
+    if (raw === undefined) continue;
+    const v = (c === 'Status' && asStatus(raw as string)) || raw, now = keyOf(f, raw), local = localKey(f, it), sent = r.sent?.keys[c];
     let was = r.seen[c];
-    if (item && sent !== undefined && now !== was) {
+    // "Bought" as before, but the row was edited since: our change can have been saved, and someone bought it after that.
+    const again = c === 'Status' && v === 'bought' && local !== now && !!row && page.edited > row.edited && !row.sent?.refused;
+    if (item && sent !== undefined && (now !== was || again)) {
       delete r.sent!.keys[c];
-      if (c === 'Status' && done(v) !== done(it.status)) {
+      if (c === 'Status' && rank(v) !== rank(it.status)) {
         // "Bought" or "dropped" on either side stays, whoever was later and whoever set it: losing it means buying twice.
-        r.mine[c] = done(v) ? local : null;
+        r.mine[c] = rank(v) > rank(it.status) ? local : null;
         was ??= '\0none';
       } else if (now === sent) {
         // It was saved after all. When the edit was taken back here meanwhile, only a recent value is ours and not someone else's.
@@ -275,10 +282,12 @@ export function merge(item: Item | undefined, row: Row | undefined, page: Page, 
     }
     if (!item || (by && moved)) adopt();
     else if (local === now) r.mine[c] = local;
-    // A cart page sets "in cart" by itself. On an old copy that must not undo a "bought" made elsewhere.
+    // "Bought" wins over any edit made without knowing of it. "mine" says "bought" only when it was known here: a change after that is on purpose.
+    else if (c === 'Status' && v === 'bought' && (news || r.mine[c] !== now)) adopt();
+    // A cart page sets "in cart" by itself. On an old copy that must not undo a "dropped" made elsewhere either.
     else if (news && c === 'Status' && it.status === 'in-cart' && done(v)) adopt();
     // First contact with a waiting line: "bought" on either side stays, whatever is newer. Losing it means buying twice.
-    else if (was === undefined && waiting && c === 'Status' && done(v) !== done(it.status)) { if (done(v)) adopt(); else r.mine[c] = null; }
+    else if (was === undefined && waiting && c === 'Status' && rank(v) !== rank(it.status)) { if (rank(v) > rank(it.status)) adopt(); else r.mine[c] = null; }
     // Seen before, then not usable for a while (see checkColumns): an edit made here meanwhile stays.
     else if (was === undefined && r.mine[c] !== undefined && r.mine[c] !== local) { if (r.mine[c] !== null && !empty(v)) missed.add(c); continue; }
     else if (was === undefined) { if (empty(v) || (waiting === 'newer' && r.mine[c] === undefined && !empty(f.out(it)))) r.mine[c] = null; else adopt(); }
@@ -306,5 +315,5 @@ export function merge(item: Item | undefined, row: Row | undefined, page: Page, 
 export function agree(row: Row, page: Page, keys: Record<string, string>): Row {
   const seen = Object.fromEntries(FIELDS.filter((f) => f.column in keys && page.cells[f.column] !== undefined).map((f) => [f.column, keyOf(f, page.cells[f.column]!)]));
   const { sent, missed, ...rest } = row, left = missed?.filter((c) => !(c in keys)), open = Object.entries(sent?.keys ?? {}).filter(([c]) => !(c in keys));
-  return { ...rest, seen: { ...row.seen, ...seen }, mine: { ...row.mine, ...keys }, ...(left?.length && { missed: left }), ...(sent && open.length && { sent: { at: sent.at, keys: Object.fromEntries(open) } }) };
+  return { ...rest, seen: { ...row.seen, ...seen }, mine: { ...row.mine, ...keys }, ...(left?.length && { missed: left }), ...(sent && open.length && { sent: { ...sent, keys: Object.fromEntries(open) } }) };
 }

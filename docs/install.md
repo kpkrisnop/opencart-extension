@@ -55,7 +55,7 @@ Your name, the key and the list stay. If you never entered a name, OpenCart asks
 
 | You see | Do this |
 |---|---|
-| **First, your name** | Click **Enter your name** and type it. Then open the shop page and click the OpenCart button again. |
+| Only the button **Start onboarding** | Click it and type your name. Then open the shop page and click the OpenCart button again. |
 | The list is empty | Wait a minute, then click **Refresh**. Still empty: Settings, and check that it says **Connected**. |
 | Notion cannot be reached | Check the internet. Your changes are kept and sent later. |
 | Notion does not accept the key | Ask for the new key and paste it in Settings. |

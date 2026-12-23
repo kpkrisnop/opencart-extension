@@ -48,7 +48,7 @@ async function reopen(step: number, field: HTMLElement) {
 const countAgain = mountName($<HTMLFormElement>('name-form'), $('name-msg'), next, (n) => {
   $('name-left').textContent = n ? `${n} older ${n === 1 ? 'item here has' : 'items here have'} no name. If you saved ${n === 1 ? 'it' : 'them'}, click Change.` : '';
 });
-$('change-name').onclick = () => { $('name-msg').textContent = ''; reopen(1, $('name')); };
+$('change-name').onclick = () => { $('name-msg').textContent = ''; reopen(1, $('opencart-your-name')); };
 $('change-list').onclick = async () => {
   await reopen(2, ways.find((w) => w.checked) ?? ways[0]!);
   if (!found) notion.resume(true); // a key entered in Settings
@@ -153,7 +153,7 @@ $('skip').onclick = async () => {
 };
 
 browser.storage.onChanged.addListener((changes) => { if ('yourName' in changes) draw(); });
-// "Enter your name" in the popup, while this page is already in front.
-browser.runtime.onMessage.addListener((m: Message) => { if (m.type === 'enter-name') $('name').focus(); });
-draw().then(() => { if ($('step-1').dataset.state === 'now') $('name').focus(); });
+// "Start onboarding" in the popup, while this page is already in front.
+browser.runtime.onMessage.addListener((m: Message) => { if (m.type === 'enter-name') $('opencart-your-name').focus(); });
+draw().then(() => { if ($('step-1').dataset.state === 'now') $('opencart-your-name').focus(); });
 notion.resume();

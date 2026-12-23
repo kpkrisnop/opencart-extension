@@ -30,7 +30,7 @@ async function one(o: Partial<Item> = {}) {
   return b;
 }
 const CASES: [string, Partial<Item>, Partial<Item>, Record<string, any>][] = [
-  ['status', { status: 'dropped' }, { status: 'bought' }, { Status: cell.select('bought') }],
+  ['status', { status: 'dropped' }, { status: 'want' }, { Status: cell.select('want') }],
   ['price', { price: 90 }, { price: 80 }, { Price: cell.number(80) }],
   ['quantity', { qty: 5 }, { qty: 7 }, { Qty: cell.number(7) }],
   ['notes', { notes: 'x' }, { notes: 'theirs' }, { Notes: cell.text('theirs') }],
@@ -70,15 +70,6 @@ describe('an edit taken back before it was sent', () => {
     // Saved: ours replaced theirs, and was then taken back. Not saved: theirs is still there.
     expect([(await b.item('1'))!.qty, row().properties.Qty.number]).toEqual(after ? [1, 1] : [7, 7]);
   });
-  it('a cart saved again instead does not undo the "bought" either, also when the line was "want" before', async () => {
-    const b = await one({ status: 'want' });
-    hand({ Status: cell.select('bought') });
-    refuse();
-    await go((await b.edit('1', { status: 'dropped' }))());
-    await go((await b.edit('1', { status: 'in-cart' }))());
-    expect((await b.item('1'))!.status).toBe('bought');
-    expect(row().properties.Status.select.name).toBe('bought');
-  });
   it('an edit that stays is sent, as before', async () => {
     const b = await one();
     hand({ Qty: cell.number(7) });
@@ -106,6 +97,107 @@ describe('an edit taken back before it was sent', () => {
     notion.renameColumn(notion.sources.get(ds)!, 'Remarks', 'Notes');
     await go(b.open());
     expect(await b.item('1')).toMatchObject({ qty: 1, notes: 'theirs' });
+  });
+});
+
+describe('"bought" wins', () => {
+  const status = () => row().properties.Status.select.name;
+  const OPEN = ['want', 'in-cart', 'dropped'] as const;
+  const PAIRS = OPEN.flatMap((from) => OPEN.filter((to) => to !== from).map((to) => [from, to] as const));
+  /** Both sides say this, nothing waits, and nothing more is written. */
+  async function rests(b: Computer, s: string) {
+    await go(b.open());
+    notion.calls.length = 0;
+    for (let i = 0; i < 3; i++) { minutes(5); await go(b.open()); }
+    expect([(await b.item('1'))!.status, status(), await b.waiting(), writes()]).toEqual([s, s, [], []]);
+  }
+  it.each(PAIRS)('over an unsent change from %s to %s, and the change can be made again on purpose', async (from, to) => {
+    const b = await one({ status: from });
+    await b.edit('1', { status: to, notes: 'mine' });
+    await b.restart();
+    hand({ Status: cell.select('bought') });
+    await rests(b, 'bought');
+    expect(plain(row().properties.Notes)).toBe('mine');
+    refuse(); // on purpose now, also when it is sent only later
+    await go((await b.edit('1', { status: to }))());
+    expect(status()).toBe('bought');
+    await b.restart();
+    await rests(b, to);
+  });
+  it.each(PAIRS)('sent from here, over a change from %s to %s made elsewhere meanwhile', async (from, to) => {
+    const b = await one({ status: from });
+    await b.edit('1', { status: 'bought' });
+    hand({ Status: cell.select(to) });
+    await rests(b, 'bought');
+  });
+  it('over a change that was tried before the "bought", and refused', async () => {
+    const b = await one({ status: 'want' });
+    refuse();
+    await go((await b.edit('1', { status: 'dropped' }))());
+    hand({ Status: cell.select('bought') });
+    await rests(b, 'bought');
+  });
+  describe('also when the option in Notion is named "Bought"', () => {
+    beforeEach(() => {
+      ds = notion.addSource({ Name: { title: {} }, ...PROPERTIES, Status: { select: { options: ['Want', 'In cart', 'Bought', 'Dropped'].map((name) => ({ name })) } } }).id;
+    });
+    /** Both sides, and nothing more to send. */
+    const isBought = async (b: Computer) => { minutes(5); await go(b.open()); expect([(await b.item('1'))!.status, status(), await b.waiting()]).toEqual(['bought', 'Bought', []]); };
+    it.each(['want', 'dropped', 'in-cart'] as const)('over an unsent "%s"; on purpose it can be changed', async (to) => {
+      const b = await one({ status: to === 'want' ? 'dropped' : 'want' });
+      await b.edit('1', { status: to });
+      hand({ Status: cell.select('Bought') });
+      await isBought(b);
+      await go((await b.edit('1', { status: to }))());
+      expect(status().toLowerCase()).toBe(to);
+      expect((await b.item('1'))!.status).toBe(to);
+    });
+    it('first contact with a newer waiting "want"', async () => {
+      const b = await computer({ pendingSync: ['1'] });
+      await b.connect(ds);
+      notion.addRow(ds, { Name: cell.title('Item 1'), 'Item ID': cell.text('1'), Status: cell.select('Bought') });
+      await b.m.db.items.put(line('1', { status: 'want', updatedAt: new Date(Date.now() + 5 * 60_000).toISOString() }));
+      await go(b.open());
+      await isBought(b);
+    });
+  });
+  it('a file with an older state does not undo it, and changing it by hand afterwards works', async () => {
+    const b = await one({ status: 'bought' });
+    const { changed } = await b.m.importItems(JSON.stringify([{ ...(await b.item('1'))!, status: 'want', notes: 'file', updatedAt: new Date(Date.now() + 1000).toISOString() }]));
+    await go(b.m.requestSync({ ids: changed }));
+    await rests(b, 'bought');
+    expect(plain(row().properties.Notes)).toBe('file');
+    await go((await b.edit('1', { status: 'want' }))());
+    await rests(b, 'want');
+  });
+  // 1.5.0 kept such a change, and noted the "bought" as missed or, for a line that had to be sent, not at all.
+  it.each([[['Status'], 'want'], [undefined, null]])('also when 1.5.0 had read it and the change still waits (missed: %s)', async (missed, mine) => {
+    const b = await one({ status: 'want' });
+    await b.edit('1', { status: 'dropped' });
+    hand({ Status: cell.select('bought') });
+    const r = (await b.m.db.rows.get([ds, '1']))!;
+    await b.m.db.rows.put({ ...r, edited: row().last_edited_time, seen: { ...r.seen, Status: 'bought' }, mine: { ...r.mine, Status: mine }, missed });
+    await rests(b, 'bought');
+  });
+  it('set right after our write and already in its answer', async () => {
+    const b = await one({ status: 'want' });
+    vi.stubGlobal('fetch', async (url: string, init: any) => {
+      const answer = await notion.fetch(url, init);
+      if (init.method !== 'PATCH' || status() === 'bought') return answer;
+      hand({ Status: cell.select('bought') });
+      return new Response(JSON.stringify(row()));
+    });
+    await go((await b.edit('1', { status: 'in-cart' }))());
+    await rests(b, 'bought');
+  });
+  it('known limit: set between our read and our write it is overwritten, and everybody sees that alike', async () => {
+    const b = await one({ status: 'want' }), a = await computer();
+    await a.connect(ds);
+    await go(a.open());
+    notion.before = (m) => { if (m === 'PATCH') { notion.before = undefined; hand({ Status: cell.select('bought') }); } };
+    await go((await b.edit('1', { status: 'in-cart' }))());
+    await rests(b, 'in-cart');
+    await rests(a, 'in-cart');
   });
 });
 
@@ -149,22 +241,42 @@ describe('any order, with edits taken back', () => {
     await b.connect(ds);
     await go(b.open());
     const undo = new Map<Computer, Partial<Item>>();
+    /** Changed from "bought" on purpose, per computer: only this may overwrite a "bought" in Notion. */
+    const purpose = new Map<Computer, string>();
+    /** Someone bought it, and nobody changed that on purpose. */
+    let bought = false, writer = a;
+    const undone: unknown[] = [];
+    notion.before = (m, path, body) => {
+      const to = m === 'PATCH' && path.startsWith('/pages/') && (notion.failures[0]?.after ?? !notion.failures.length) && body.properties?.Status?.select.name;
+      if (to && to !== 'bought' && row().properties.Status.select.name === 'bought' && purpose.get(writer) !== to) undone.push([writer === a ? 'a' : 'b', to]);
+    };
     for (let step = 0; step < 30; step++) {
       const c = all[rnd(2)]!, it = (await c.item('1'))!, what = rnd(9);
+      writer = c;
       if (rnd(2)) refuse(rnd(2) ? {} : { status: 502, after: rnd(2) === 1 });
       const change: Partial<Item> | undefined = what === 0 ? { qty: step + 2 } : what === 1 ? { notes: 'n' + step } : what === 2 ? { status: (['want', 'in-cart', 'bought', 'dropped'] as const)[rnd(4)]! }
         : what === 3 ? (({ price, priceBy, priceHistory }) => ({ price, priceBy, priceHistory }))(mergeItem(it, toItem({ ...emptyExtracted(), price: 60 + 10 * rnd(4), currency: 'THB', qty: 1 }, { site: 's.test', capturedFrom: 'item', adapterVersion: null, addedBy: c === a ? 'Som' : 'Dad' }), 'replace'))
         : what < 6 ? undo.get(c) : undefined;
       if (change) {
         undo.set(c, Object.fromEntries(Object.keys(change).map((k) => [k, it[k as keyof Item]])));
+        // Back to a "bought" that was known here is an edit taken back: what someone changed on purpose meanwhile counts.
+        if (change.status === 'bought') { purpose.delete(c); if ((await c.m.db.rows.get([ds, '1']))!.mine.Status !== 'bought') bought = !purpose.size; }
+        else if (change.status && (it.status === 'bought' || purpose.get(c) === it.status)) { purpose.set(c, change.status); bought = false; }
+        else if (change.status) purpose.delete(c);
         const send = await c.edit('1', change);
         if (rnd(3)) await go(send());
-      } else if (what === 6) hand([{ Qty: cell.number(step + 50) }, { Notes: cell.text('hand ' + step) }, { Status: cell.select('bought') }, { Price: cell.number(60 + 10 * rnd(4)) }][rnd(4)]!);
-      else await go(c.open());
+      } else if (what === 6) {
+        const cells = [{ Qty: cell.number(step + 50) }, { Notes: cell.text('hand ' + step) }, { Status: cell.select('bought') }, { Price: cell.number(60 + 10 * rnd(4)) }][rnd(4)]!;
+        hand(cells);
+        if (cells.Status) bought = !purpose.size;
+      } else await go(c.open());
+      if (!(await c.waiting()).length) purpose.delete(c); // sent: a "bought" from now on is a new one
       if (rnd(3) === 0) minutes(rnd(4));
     }
     notion.failures = [];
-    for (let i = 0; i < 2; i++) { minutes(6); for (const c of all) await go(c.open()); }
+    for (let i = 0; i < 2; i++) { minutes(6); for (const c of all) await go((writer = c).open()); }
+    expect(undone).toEqual([]);
+    if (bought) expect(row().properties.Status.select.name).toBe('bought');
     notion.calls.length = 0;
     minutes(6);
     for (const c of all) { await go(c.open()); expect(await c.waiting()).toEqual([]); }

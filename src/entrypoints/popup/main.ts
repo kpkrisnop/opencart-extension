@@ -101,9 +101,7 @@ async function openWelcome() {
   if (browser.extension.getViews({ type: 'popup' }).includes(window)) window.close();
 }
 const nameBox = () => h('div', { class: 'no-name', 'data-testid': 'no-name' },
-  h('strong', {}, 'First, your name'),
-  h('p', {}, 'OpenCart saves it with your items. So others see who added an item, and whose account got which price. You enter it only once.'),
-  h('button', { type: 'button', class: 'primary', 'data-testid': 'enter-name', onclick: openWelcome }, 'Enter your name'));
+  h('button', { type: 'button', class: 'primary', 'data-testid': 'enter-name', onclick: openWelcome }, 'Start onboarding'));
 
 /** Without a name nothing can be saved: ask for it, and go on when it is there. */
 async function named() {
@@ -357,11 +355,11 @@ async function onSave(answers: Answers) {
     view.check();
     const name = await getYourName();
     const res = name ? await save(result, view.picked(), answers, name) : null;
-    if (!res) msg.replaceChildren(nameBox());
+    if (!res) msg.replaceChildren(h('p', {}, 'Your name is missing.'), nameBox());
     else if (typeof res === 'string') { msg.className = 'ok'; msg.textContent = res; if (edits === at) return; }
     else if (edits !== at) msg.textContent = 'Something changed while saving, and nothing is saved yet. Save again.';
     else msg.replaceChildren(duplicateBox(res, (a) => onSave({ ...answers, ...a })));
-    msg.querySelector<HTMLElement>('[role=group]')?.scrollIntoView({ block: 'nearest' });
+    msg.querySelector<HTMLElement>('[role=group], .no-name')?.scrollIntoView({ block: 'nearest' });
     msg.querySelector('button')?.focus({ preventScroll: true });
   } catch (e) { msg.className = 'err'; msg.textContent = String((e as Error).message ?? e); } finally { busy = false; }
   // While the question is open its own buttons save.

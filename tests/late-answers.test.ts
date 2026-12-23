@@ -103,6 +103,11 @@ describe.each([...LOST, ...REFUSED])('a changed line: %s', (_, f) => {
     await send(a, { status: 'bought' }, other({ Status: cell.select('in-cart') }));
     expect(await settled(a)).toMatchObject({ status: f.post === 40_000 ? 'in-cart' : 'bought' }); // with an answer in time it is known that "in cart" came later
   });
+  it.each(['bought', 'dropped'] as const)('sent "%s" while someone else sets the other of the two: "bought" stays', async (to) => {
+    const a = await one({ status: 'want' });
+    await send(a, { status: to }, other({ Status: cell.select(to === 'bought' ? 'dropped' : 'bought') }));
+    expect(await settled(a)).toMatchObject({ status: to === 'bought' && f.post === 40_000 ? 'dropped' : 'bought' }); // as above
+  });
   it('a later value of someone else stays, and so do changes to other fields', async () => {
     const a = await one();
     await send(a, { qty: 4, project: 'Mine' }, other({ Qty: cell.number(9), Notes: cell.text('theirs') }));
@@ -168,6 +173,42 @@ describe.each(['bought', 'dropped'] as const)('"%s" set here, never sent, and ta
     other({ Status: cell.select(done) })();
     expect(await settled(a)).toMatchObject({ status: done });
   });
+});
+it.each(['want', 'dropped'] as const)('changed from "bought" to "%s" here without an answer, then bought again elsewhere: stays "bought"', async (to) => {
+  const a = await one({ status: 'bought' });
+  await stopped(a, UPDATE, {}, await a.edit('1', { status: to }));
+  expect(status()).toBe(to);
+  minutes(1);
+  buys();
+  expect(await settled(a)).toMatchObject({ status: 'bought' });
+  expect(status()).toBe('bought');
+});
+it('changed from "bought" on purpose, not saved and without an answer: sent again', async () => {
+  const a = await one({ status: 'bought' });
+  await stopped(a, UPDATE, { saved: false }, await a.edit('1', { status: 'want' }));
+  minutes(1);
+  expect(await settled(a)).toMatchObject({ status: 'want' });
+  expect(status()).toBe('want');
+});
+it('changed from "bought" on purpose while Notion is busy: an edit of someone else does not bring "bought" back', async () => {
+  const a = await one({ status: 'bought' });
+  notion.failures.push({ method: 'PATCH', path: /^\/pages\//, status: 429, times: 5 });
+  await run((await a.edit('1', { status: 'want' }))());
+  expect([status(), notion.failures]).toEqual(['bought', []]);
+  minutes(1);
+  other({ Notes: cell.text('theirs') })();
+  expect(await settled(a)).toMatchObject({ status: 'want', notes: 'theirs' });
+});
+it('nor does an old change without an answer that was taken back, when it is made again later', async () => {
+  const a = await one({ status: 'bought' });
+  await stopped(a, UPDATE, { saved: false }, await a.edit('1', { status: 'want' }));
+  await a.edit('1', { status: 'bought' });
+  minutes(6);
+  await run(a.open());
+  await a.edit('1', { status: 'want' });
+  minutes(1);
+  other({ Notes: cell.text('theirs') })();
+  expect(await settled(a)).toMatchObject({ status: 'want', notes: 'theirs' });
 });
 it('a later edit does not make an old unsent value count as recent again', async () => {
   const a = await one({ qty: 1 });
@@ -362,12 +403,13 @@ describe('any order of lost answers', () => {
     const made = new Set<string>(), gone = new Set<string>(), bought = new Set<string>(), either = new Set<string>();
     const fates = [...LOST.map(([, f]) => f), ...REFUSED.map(([, f]) => f)];
     for (let step = 0; step < 40; step++) {
-      const c = all[rnd(3)]!, items = await c.items(), it = items[rnd(items.length)], what = rnd(9);
+      const c = all[rnd(3)]!, items = await c.items(), it = items[rnd(items.length)], what = rnd(10);
       if (rnd(2)) fate = { match: (m, p) => UPDATE(m, p) || CREATE(m, p), f: fates[rnd(fates.length)]! };
       if (what < 2 || !it) { made.add('i' + step); await c.save(line('i' + step)); }
       else if (what === 2) await c.edit(it.id, { qty: step + 1 });
       else if (what === 3) { await c.edit(it.id, { status: 'bought' }); bought.add(it.id); }
-      else if (what === 4 && it.status !== 'bought') await c.edit(it.id, { status: 'in-cart' });
+      else if (what === 4 && it.status !== 'bought') await c.edit(it.id, { status: (['want', 'in-cart', 'dropped'] as const)[rnd(3)]! });
+      else if (what === 9) { const [p] = notion.of(it.id); if (p) { notion.edit(p.id, { Status: cell.select('bought') }); bought.add(it.id); } } // by hand in Notion
       else if (what === 5) {
         // Known limit: when the computer that made the line never heard of its row, it cannot know that someone trashed that row, and makes it again.
         for (const o of all) if (o !== c && (await o.item(it.id)) && !(await o.m.db.rows.get([ds, it.id]))) either.add(it.id);
