@@ -10,7 +10,7 @@ export function colorOf(kind: ChoiceKind, name: string): Color {
   if (n && COLORS.includes(n)) return n;
   let x = 0;
   for (const c of key) x = (x * 31 + c.codePointAt(0)!) >>> 0;
-  return COLORS[1 + (x % (COLORS.length - 1))]!; // never "default": that is Notion's grey for "no colour chosen"
+  return COLORS[2 + (x % (COLORS.length - 2))]!; // never "default" or "gray": those look like a plain word
 }
 
 /** Re-colours every chip on the page after the colours changed. Chips are only ever re-classed, never rebuilt, so focus stays. */

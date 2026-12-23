@@ -5,7 +5,7 @@ import { db, saveItems } from '../src/lib/db';
 import { toCSV } from '../src/lib/export';
 import { emptyExtracted } from '../src/lib/extracted';
 import { toItem } from '../src/lib/merge';
-import { openItems, watchTabsForOverlay } from '../src/lib/open-tabs';
+import { openItems, pageStart, watchTabsForOverlay } from '../src/lib/open-tabs';
 import type { Item } from '../src/lib/schema';
 import { mountApp } from '../src/ui/app';
 import { priceChange } from '../src/ui/logic';
@@ -166,57 +166,124 @@ describe('values', () => {
 });
 
 describe('open in tabs', () => {
-  let inject: ReturnType<typeof vi.fn>, status: Record<number, string>, next: number;
-  const shown = () => inject.mock.calls.map(([c]) => [c.target.tabId, c.args[0].qty]);
+  type Doc = { id: string; start?: number };
+  let cards: [tab: number, doc: string, qty: number][], tabs: Record<number, { status: string; doc?: Doc | 'error' }>, next: number, create: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     fakeBrowser.reset();
-    status = {}; next = 1;
-    inject = vi.fn(async () => []);
-    (fakeBrowser as any).scripting = { executeScript: inject };
-    vi.spyOn(fakeBrowser.tabs, 'create').mockImplementation((async ({ url }: { url: string }) => {
+    cards = []; tabs = {}; next = 1;
+    (fakeBrowser as any).scripting = { executeScript: vi.fn(async ({ target, func, args }: any) => {
+      const doc = tabs[target.tabId]?.doc;
+      if (!doc) throw new Error('Cannot access contents of the page.');
+      if (doc === 'error') throw new Error('Frame with ID 0 is showing error page');
+      if (func === pageStart) return [{ documentId: doc.id, result: doc.start ?? Date.now() - 20 }];
+      if (target.documentIds[0] !== doc.id) throw new Error('No document with id');
+      cards.push([target.tabId, doc.id, args[0].qty]);
+      return [];
+    }) };
+    create = vi.spyOn(fakeBrowser.tabs, 'create').mockImplementation((async ({ url }: { url: string }) => {
       if (url.includes('bad')) throw new Error('Invalid url');
-      const id = next++; status[id] = 'loading'; return { id, url };
+      tabs[next] = { status: 'loading' };
+      return { id: next++, url };
     }) as any);
-    vi.spyOn(fakeBrowser.tabs, 'get').mockImplementation((async (id: number) => ({ id, status: status[id] })) as any);
+    vi.spyOn(fakeBrowser.tabs, 'get').mockImplementation((async (id: number) => ({ id, status: tabs[id]!.status })) as any);
     // Chrome returns a copy; the fake returns its own object.
     const get = fakeBrowser.storage.session.get.bind(fakeBrowser.storage.session);
     vi.spyOn(fakeBrowser.storage.session, 'get').mockImplementation((async (k: string) => structuredClone(await get(k))) as any);
+    watchTabsForOverlay();
     return () => vi.restoreAllMocks();
   });
-  const complete = (id: number) => { status[id] = 'complete'; return (fakeBrowser.tabs.onUpdated as any).trigger(id, { status: 'complete' }, {}); };
+  /** What Chrome reports when a page comes, and when all of it is there. */
+  const event = async (id: number, info: object) => { await (fakeBrowser.tabs.onUpdated as any).trigger(id, info, {}); await tick(); };
+  const comes = (id: number, doc: Doc | 'error') => { tabs[id] = { status: 'loading', doc }; return event(id, { status: 'loading', url: 'x' }); };
+  const complete = (id: number) => { tabs[id]!.status = 'complete'; return event(id, { status: 'complete' }); };
+  const waiting = async () => Object.keys(await fakeBrowser.storage.session.get(null)).filter((k) => k.startsWith('overlay:'));
+  const later = () => Date.now() + 3000;
 
-  it('two pages finishing together: each overlay is shown once, not again on the next page of that tab', async () => {
-    watchTabsForOverlay();
+  it('each page gets its own card as soon as it is there, once', async () => {
     await openItems([mk('a', { qty: 2 }), mk('b', { qty: 3 })]);
+    await Promise.all([comes(1, { id: 'A' }), comes(2, { id: 'B' })]);
+    expect(cards.sort()).toEqual([[1, 'A', 2], [2, 'B', 3]]); // nothing was complete yet
     await Promise.all([complete(1), complete(2)]);
-    await tick();
-    expect(shown()).toEqual([[1, 2], [2, 3]]);
-    await complete(1); await complete(2); // the shopper moves on to another product
-    await tick();
-    expect(shown()).toHaveLength(2);
+    expect(await waiting()).toEqual([]);
+    await comes(1, { id: 'C', start: later() });
+    expect(cards).toHaveLength(2);
   });
-  it('pressing Open twice keeps the overlays of both runs', async () => {
-    watchTabsForOverlay();
+  it('pressing Open twice keeps the cards of both runs', async () => {
     await Promise.all([openItems([mk('a')]), openItems([mk('b')])]);
-    await complete(1); await complete(2);
-    await tick();
-    expect(shown().map(([id]) => id).sort()).toEqual([1, 2]);
+    await comes(1, { id: 'A' }); await comes(2, { id: 'B' });
+    expect(cards.map(([id]) => id)).toEqual([1, 2]);
   });
   it('one link Chrome refuses does not stop the others', async () => {
-    watchTabsForOverlay();
-    await openItems([mk('a'), mk('bad'), mk('c')]).catch(() => {});
-    await complete(1); await complete(2);
-    await tick();
-    expect(shown().map(([id]) => id)).toEqual([1, 2]);
+    await openItems([mk('a'), mk('bad'), mk('c')]);
+    await comes(1, { id: 'A' }); await comes(2, { id: 'C' });
+    expect(cards.map(([id]) => id)).toEqual([1, 2]);
   });
-  it('a page that failed to load gets its overlay after a reload', async () => {
-    watchTabsForOverlay();
+  it('the card does not go to a page the person chose', async () => {
+    for (const [n, before, chosen] of [
+      [1, { id: 'A' }, { id: 'link', start: later() }],
+      [2, null, { id: 'typed while the shop did not answer', start: later() }],
+      [3, 'error', { id: 'typed after an error page', start: later() }],
+      [4, 'error', { id: 'the page itself, reloaded' }],
+    ] as const) {
+      await openItems([mk('a')]);
+      if (before) await comes(n, before);
+      const had = cards.length;
+      await comes(n, chosen);
+      await complete(n);
+      expect(cards.length, chosen.id).toBe(had);
+      expect(await waiting(), chosen.id).toEqual([]);
+    }
+  });
+  it('a page that replaces itself at once gets the card, one that does it later does not', async () => {
+    await openItems([mk('a'), mk('b')]);
+    const run = (fakeBrowser as any).scripting.executeScript, real = run.getMockImplementation();
+    // Gone before the card came.
+    run.mockImplementation(async (o: any) => {
+      const r = await real(o);
+      if (o.func === pageStart && r[0].documentId === 'A') tabs[1]!.doc = { id: 'A2', start: Date.now() + 40 };
+      return r;
+    });
+    await comes(1, { id: 'A' });
+    await comes(2, { id: 'B' });
+    await comes(2, { id: 'B2', start: later() });
+    expect(cards.map(([, doc]) => doc)).toEqual(['A2', 'B']);
+  });
+  it('while the first page still arrives, the page after it gets nothing', async () => {
     await openItems([mk('a')]);
-    inject.mockRejectedValueOnce(new Error('Frame with ID 0 is showing error page'));
-    await complete(1);
-    await tick();
-    await complete(1);
-    await tick();
-    expect(inject).toHaveBeenCalledTimes(2);
+    const run = (fakeBrowser as any).scripting.executeScript, real = run.getMockImplementation();
+    let gone!: (e: Error) => void;
+    run.mockImplementation((o: any) => (o.func !== pageStart && tabs[1]!.doc !== 'error' && (tabs[1]!.doc as Doc).id === 'A' ? new Promise((_, no) => { gone = no; }) : real(o)));
+    await comes(1, { id: 'A' });
+    const next = comes(1, { id: 'chosen', start: later() });
+    gone(new Error('Frame with ID 0 was removed.'));
+    await next;
+    expect(cards).toEqual([]);
+    expect(await waiting()).toEqual([]);
+  });
+  it('a page starts when it is shown, also when Chrome loaded it ahead of the click', () => {
+    const now = Date.now() - performance.now();
+    expect(Math.abs(pageStart() - now)).toBeLessThan(20);
+    performance.getEntriesByType = (() => [{ activationStart: 5000 }]) as any;
+    try { expect(Math.abs(pageStart() - now - 5000)).toBeLessThan(20); } finally { delete (performance as any).getEntriesByType; }
+  });
+  it('a page that goes away between the look and the card does not pass the card on', async () => {
+    await openItems([mk('a')]);
+    const run = (fakeBrowser as any).scripting.executeScript, real = run.getMockImplementation();
+    run.mockImplementation(async (o: any) => {
+      const r = await real(o);
+      if (o.func === pageStart && r[0].documentId === 'A') tabs[1]!.doc = { id: 'chosen', start: later() };
+      return r;
+    });
+    await comes(1, { id: 'A' });
+    expect(cards).toEqual([]);
+    expect(await waiting()).toEqual([]);
+  });
+  it('a failure after the tab was opened costs only the card; a refused tab is reported for a single link', async () => {
+    vi.spyOn(fakeBrowser.storage.session, 'set').mockRejectedValue(new Error('quota'));
+    await openItems([mk('a')], 'front');
+    expect(create).toHaveBeenCalledTimes(1);
+    await expect(openItems([mk('bad')], 'front')).rejects.toThrow('did not open');
+    await expect(openItems([], 'front')).rejects.toThrow('did not open'); // the line was deleted meanwhile
+    await openItems([mk('bad')]);
   });
 });

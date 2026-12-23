@@ -1,6 +1,6 @@
 {
   "name": "opencart",
-  "version": "1.5.1",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "description": "Save products from any shop into one list (Chrome MV3 extension)",
@@ -11,7 +11,7 @@
     "dev": "wxt",
     "build": "wxt build",
     "zip": "wxt zip",
-    "zip:share": "OPENCART_FIXED_ID=1 wxt build && cd .output-fixed-id && rm -rf OpenCart OpenCart.zip && cp -R chrome-mv3 OpenCart && zip -qrX OpenCart.zip OpenCart && rm -r OpenCart",
+    "zip:share": "rm -rf .output-fixed-id/OpenCart .output-fixed-id/OpenCart.zip && OPENCART_FIXED_ID=1 wxt build && cd .output-fixed-id && cp -R chrome-mv3 OpenCart && zip -qrX OpenCart.zip OpenCart && rm -r OpenCart",
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:adapter": "tsx scripts/test-adapter.ts",
@@ -33,7 +33,7 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/noto-sans-thai": "^5.3.1",
     "dexie": "^4.4.7",
     "zod": "^4.6.7"
   }

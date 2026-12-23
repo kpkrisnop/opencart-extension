@@ -1,0 +1,113 @@
+/* The shared look of the popup, the pages and the side panel. The rules are in DESIGN.md. */
+
+/* Thai and Latin only. Letters outside both come from the system font. Licence: public/OFL.txt */
+@font-face {
+  font-family: "OpenCart Sans"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62.5% 100%;
+  src: url("@fontsource-variable/noto-sans-thai/files/noto-sans-thai-thai-standard-normal.woff2") format("woff2");
+  unicode-range: U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC;
+}
+@font-face {
+  font-family: "OpenCart Sans"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62.5% 100%;
+  src: url("@fontsource-variable/noto-sans-thai/files/noto-sans-thai-latin-standard-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* tests/design.test.ts checks the contrast of these colours. */
+:root {
+  color-scheme: light dark;
+  --shelf: #dfe3e6; --row: #eef0f2; --label: #ffffff; --steel: #c8cfd5;
+  --line: #b4bcc3; --edge: #6c767f;
+  --ink: #101214; --on-ink: #ffffff; --mute: #4a535b;
+  --bar: #101214; --on-bar: #ffffff; --bar-mute: #b9c1c8;
+  --low: #ffd80a; --on-low: #101214;
+  --red: #a5160e; --on-red: #ffffff;
+  --focus: #0a56d8;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23101214' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  --chevron-on-ink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  --control: 40px;
+  --font: "OpenCart Sans", "Noto Sans Thai", system-ui, -apple-system, "Thonburi", "Leelawadee UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --shelf: #15181a; --row: #1c2023; --label: #2b3034; --steel: #33393e;
+    --line: #4a5258; --edge: #7f8a93;
+    --ink: #f3f5f6; --on-ink: #101214; --mute: #b4bdc4;
+    --bar: #07090a; --on-bar: #f3f5f6; --bar-mute: #aeb7be;
+    --red: #ff8074; --on-red: #101214;
+    --focus: #8db8ff;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23f3f5f6' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    --chevron-on-ink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23101214' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--shelf); }
+body { margin: 0; background: var(--shelf); color: var(--ink); font: 400 14px/1.45 var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; margin: 0; border-radius: 0; }
+h1, h2, p, ul, ol, dl, dd, fieldset, legend { margin: 0; padding: 0; }
+fieldset { border: 0; min-width: 0; }
+ul { list-style: none; }
+a { color: inherit; text-underline-offset: 2px; }
+b, strong { font-weight: 700; }
+input { min-width: 0; }
+::placeholder { color: var(--mute); opacity: 1; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input[type=checkbox], input[type=radio] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+summary { cursor: pointer; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ic { flex: none; display: block; width: 18px; height: 18px; }
+
+/* The black bar on top of every screen. */
+.bar { --focus: #8db8ff; background: var(--bar); color: var(--on-bar); }
+.brand { font-size: 23px; font-weight: 900; font-stretch: 62.5%; line-height: 1; white-space: nowrap; }
+/* The icon (docs/icon/final), with its black item in white: the bar is always black. The one yellow thing that is not a lower price. */
+.brand::before { content: ""; display: inline-block; width: 20px; height: 20px; margin-right: 9px; vertical-align: -2px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M64 0h40v48H64z' fill='%23fff'/%3E%3Cpath d='M24 16h56v32H24z' fill='%238b95a1'/%3E%3Cpath d='M0 48h128v24h-8l-12 56H20L8 72H0z' fill='%23ffd80a'/%3E%3Cpath d='M32 80h16v32H32zM56 80h16v32H56zM80 80h16v32H80z' fill='%23101214'/%3E%3C/svg%3E") center / contain no-repeat; }
+.bar .btn { padding: 0 11px; background-color: transparent; font-weight: 600; }
+.bar .btn:hover { background-color: #ffffff24; }
+.bar select.btn { padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E"); }
+
+/* Buttons: primary is filled, secondary has a line, ghost has neither. What deletes is red: .erase asks or can be put right, .danger does it. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control); padding: 0 16px; border: 1px solid transparent; background-color: transparent; font-weight: 700; line-height: 1.25; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.btn.primary { background-color: var(--ink); color: var(--on-ink); }
+.btn.primary:hover:not(:disabled) { background-color: color-mix(in srgb, var(--ink) 82%, var(--shelf)); }
+.btn.secondary { border-color: var(--edge); background-color: var(--label); }
+:is(.btn.secondary, .btn.ghost):hover:not(:disabled) { background-color: var(--steel); }
+.btn.erase { color: var(--red); }
+.btn.danger { background-color: var(--red); color: var(--on-red); }
+.btn.danger:hover:not(:disabled) { background-color: color-mix(in srgb, var(--red) 85%, var(--ink)); }
+.btn:active:not(:disabled) { translate: 0 1px; }
+.btn:disabled { border-color: transparent; background-color: var(--steel); color: var(--mute); cursor: default; }
+.btn.icon, .bar .btn.icon { width: 36px; min-width: 36px; padding: 0; }
+
+/* Fields and menus. */
+.field, select.field { width: 100%; height: var(--control); padding: 0 10px; border: 1px solid var(--edge); background-color: var(--label); }
+textarea.field { height: auto; min-height: 64px; padding: 8px 10px; resize: vertical; display: block; }
+:is(.field, .pk-box):hover { border-color: var(--ink); }
+select { cursor: pointer; text-overflow: ellipsis; }
+select.field, select.btn { appearance: none; padding-right: 30px; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 7px center; background-size: 18px; }
+option { background: var(--label); color: var(--ink); font-weight: 400; }
+
+/* A price label. The older prices are edges behind it. Yellow: DESIGN.md. */
+.label { display: block; border: 1px solid var(--line); background: var(--label); color: var(--ink); text-align: left; }
+.label.low { border-color: var(--low); background: var(--low); color: var(--on-low); }
+.p { display: flex; align-items: flex-start; font-size: calc(var(--size, 26px) * var(--fit, 1)); font-weight: 800; font-stretch: 62.5%; line-height: 1; white-space: nowrap; }
+.p .cur, .p sup { font-size: .5em; font-weight: 700; line-height: 1.25; vertical-align: baseline; }
+.p .cur { margin-right: .14em; }
+.p .cur.after { margin: 0 0 0 .2em; }
+.p sup { margin-left: .1em; }
+.p.none { align-items: center; font-weight: 700; font-stretch: 75%; color: var(--mute); }
+
+/* The shelf the labels stand on. */
+.rail { height: 20px; border: solid var(--edge); border-width: 1px 0; background: var(--steel); }
+
+/* A product picture, on white as in the shops, and the box for a missing one. */
+.pic { position: relative; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+.pic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.noimg { display: grid; place-items: center; width: 100%; height: 100%; background: var(--steel); color: var(--mute); }
+
+/* A message that has to be read. .bad: an error. */
+.note { padding: 9px 12px; border: 1px solid var(--edge); background: var(--label); overflow-wrap: anywhere; }
+.note.bad { border-color: var(--red); }
+.note.bad::before { content: "!"; display: inline-block; width: 18px; margin-right: 8px; background: var(--red); color: var(--on-red); font-weight: 800; line-height: 18px; text-align: center; }
+.help { color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }

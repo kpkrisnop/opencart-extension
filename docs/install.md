@@ -17,14 +17,14 @@ You need: Chrome on a computer, the file **OpenCart.zip** (open [Releases](https
 
 ## 2. The welcome page (once)
 
-After the install a page opens by itself: **Welcome to OpenCart**. It has three steps. You can close it and go on later: click the OpenCart button, then **List**, then the gear at the bottom left (**Settings**), then **Show the first steps again**.
+After the install a page opens by itself: **What is your name?** It has three steps. You can close it and go on later: click the OpenCart button, then **List**, then the gear at the top right (**Settings**), then **Show the first steps again**.
 
 1. **Your name:** type it and click **Continue**. Others see who added an item and whose account got which price. Without a name you cannot save items.
 2. **Shared list:** choose **I have a key**, paste the key and click **Connect**. Then click **Use "OpenCart"**. The name in the button is the name of our list. If the key opens several databases, choose the list under **Choose…** and click **Use this one**.
    No key yet? Click **Only on this computer for now**. Add the key later in Settings.
 3. **Save the first item:** the page says how. Click **Open the list** to see the items. They appear within a minute or two.
 
-To change your name or the shared list later: click the OpenCart button, then **List**, then the gear at the bottom left (**Settings**). There, choose the list under **Use an existing database**. Do **not** click **Create database**: that starts a second, empty list.
+To change your name or the shared list later: click the OpenCart button, then **List**, then the gear at the top right (**Settings**). There, choose the list under **Use an existing database**. Do **not** click **Create database**: that starts a second, empty list.
 
 ## 3. Every day
 

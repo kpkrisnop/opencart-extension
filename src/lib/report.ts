@@ -63,7 +63,7 @@ function besidePin(pin: Element): Element | null {
   return t && t.length <= 60 ? e : null;
 }
 
-/** Sanitized copy of the page for a "Report extraction" fixture: scripts (except JSON data), styles, iframes, comments
+/** Sanitized copy of the page for a "Report a problem" fixture: scripts (except JSON data), styles, iframes, comments
  *  and form values removed; account data, tokens, emails, phone numbers, searches, viewed products and the chosen delivery place redacted. Runs in the page.
  *  It goes by names and patterns, so a person's name in plain text can remain: check the file before sharing it. */
 export function sanitizedHtml(doc: Document): string {

@@ -1,27 +1,53 @@
-/* On top of the look of Settings. A step is done, open now, or still to come. */
-.welcome .lead { margin-top: 6px; color: var(--muted); }
-.welcome h2:focus { outline: none; }
-.welcome section > div, .welcome .after { display: none; }
-.welcome section[data-state=done] > .done, .welcome section[data-state=done] > .after:not(:empty), .welcome section[data-state=now] > .body { display: block; }
-.welcome section[data-state=later] { background: none; color: var(--muted); }
-.welcome section[data-state=later] h2 { margin: 0; }
-.welcome section > .done { align-items: center; justify-content: space-between; gap: 8px; }
-.welcome section[data-state=done] > .done { display: flex; }
-.done p { min-width: 0; overflow-wrap: anywhere; }
-.welcome a.btn { display: inline-flex; align-items: center; text-decoration: none; }
-.welcome a.btn[hidden] { display: none; }
-.welcome fieldset { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
-.welcome legend { padding: 0; font-weight: 500; }
-.welcome .choice { display: flex; gap: 8px; align-items: center; margin: 0; padding: 6px 0; font-weight: 400; cursor: pointer; }
-.welcome legend + .choice { margin-top: 4px; }
-.choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.panel { margin: 12px 0 0; }
-ol.panel { padding-left: 20px; }
-.panel > * + * { margin-top: 8px !important; }
-.panel a { color: inherit; }
-.panel b { font-weight: 600; }
-#found { margin-top: 12px; }
-#found .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-top: 8px; }
-#found .line .btn { margin-top: 0; flex: none; }
-#skip, .panel + a.btn { margin-top: 20px; }
-#skip { max-width: 100%; height: auto; min-height: var(--control-height); white-space: normal; }
+/* Three labels on one shelf. The open question is large; a step that is done, or still to come, is small. */
+.welcome { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; }
+.welcome > .bar { display: flex; align-items: center; min-height: 56px; padding: 0 24px; }
+.shelf { position: relative; align-self: start; display: flex; align-items: flex-end; justify-content: center; gap: 18px; min-height: min(520px, 68vh); margin: 0 0 72px; padding: 56px 24px 0; }
+.shelf::before { content: ""; position: absolute; inset: auto 0 0; height: 46px; border: solid var(--edge); border-width: 1px 0; background: var(--steel); }
+section { position: relative; flex: 0 1 180px; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); background: var(--label); }
+section[data-state=now] { flex: 0 1 640px; padding: 34px 40px 38px; }
+h2 { font-size: 22px; font-weight: 800; font-stretch: 62.5%; line-height: 1.1; }
+h2:focus { outline: none; }
+[data-state=now] h2 { font-size: 52px; line-height: 1.05; text-wrap: balance; }
+section:not([data-state=now]) h2 .ask, [data-state=now] h2 .short { display: none; }
+section > :is(div, .after, .later) { display: none; }
+[data-state=done] > .done, [data-state=done] > .after:not(:empty), [data-state=now] > .body, [data-state=later] > .later { display: block; }
+[data-state=later] :is(h2, .later) { color: var(--mute); }
+.later { font-weight: 600; }
+.done p { overflow-wrap: anywhere; }
+.done .btn { --control: 28px; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.done .btn:hover { background: none; text-decoration-thickness: 2px; }
+.after { margin-top: 6px; }
+.lead { margin-top: 8px; color: var(--mute); font-size: 16px; }
+
+#opencart-your-name { height: 68px; margin-top: 24px; padding: 0 16px; border: 2px solid var(--ink); font-size: 30px; font-weight: 600; }
+#name-form > .btn, .panel + a.btn { --control: 52px; margin-top: 20px; padding: 0 28px; font-size: 17px; }
+.body > [role=status]:not(:empty) { margin-top: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.body > .help { margin-top: 14px; }
+
+.ways { display: grid; margin-top: 22px; border: 1px solid var(--edge); }
+.choice { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; font-size: 16px; font-weight: 600; cursor: pointer; }
+.choice + .choice { border-top: 1px solid var(--line); }
+.choice:hover { background: var(--row); }
+.choice:has(:checked) { background: var(--steel); }
+.choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 0; z-index: 1; }
+.choice :focus-visible { outline: none; }
+.panel { margin-top: 18px; font-size: 15px; }
+ol.panel { padding-left: 22px; }
+.panel > * + * { margin-top: 10px; }
+#key { margin-top: 18px; }
+#found { margin-top: 16px; }
+#found .btn { max-width: 100%; margin-top: 8px; }
+#found > .btn { white-space: normal; overflow-wrap: anywhere; }
+#found .line .btn { margin-top: 0; }
+#demo { display: block; width: 100%; height: auto; margin-top: 24px; border: 1px solid var(--edge); }
+#skip { max-width: 100%; margin-top: 22px; white-space: normal; }
+
+@media (max-width: 860px) {
+  .shelf { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 10px; min-height: 0; padding: 20px 12px 24px; }
+  .shelf::before { height: 24px; }
+  section, section[data-state=now] { flex: none; }
+  section[data-state=now] { padding: 22px 18px 24px; }
+  [data-state=now] h2 { font-size: 38px; }
+  .done { display: flex; }
+  [data-state=done] > .done { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+}

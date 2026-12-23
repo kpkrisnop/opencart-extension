@@ -65,7 +65,7 @@ async function snapshot(name: string, url: string, fixture: string) {
   if (existsSync(base + '.html') && !flags.includes('--force')) die(base + '.html exists; pick another name or pass --force', 1);
   const wait = Number(flags.find((f) => f.startsWith('--wait='))?.slice(7) ?? 6000);
   const live = await openLive(url, { wait });
-  if (live.blocked) return die(`BOT CHECK at ${live.finalUrl}: stop testing this site. Capture with "Report extraction" from a normal browser instead.`, 3);
+  if (live.blocked) return die(`BOT CHECK at ${live.finalUrl}: stop testing this site. Capture with "Report a problem" from a normal browser instead.`, 3);
   const html = sanitizedHtml(docFor(live.html, live.finalUrl));
   const adapters = existsSync(join('adapters', name + '.json')) ? [loadAdapter('.', name)] : [];
   const r = await extractPage(docFor(html, live.finalUrl), live.finalUrl, adapters, { noWait: true });

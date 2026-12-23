@@ -30,7 +30,7 @@ describe('an adapter that fails while reading', () => {
   ])('bad selector in %s: the bundled one reads the page', async (_, fields, more) => {
     const r = await read(adapter(2, fields, more), [good]);
     expect(r).toMatchObject({ source: 'lamps.example@1', items: [{ name: 'Lamp', price: 50, seller: 'old reader' }], failed: [{ source: 'lamps.example@2', error: expect.stringContaining('bad selector') }] });
-    expect(failedText(r)).toBe('lamps.example@2 does not work on this page. lamps.example@1 was used instead. Check the values, and choose Report extraction so it can be fixed.');
+    expect(failedText(r)).toBe('lamps.example@2 does not work on this page. lamps.example@1 was used instead. Check the values, and choose Report a problem so it can be fixed.');
   });
   it('without a working one the general reader reads the page', async () => {
     const bad = adapter(2, { name: css('h1:::x') });

@@ -3,42 +3,41 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/icon/32.png" />
     <title>OpenCart · Welcome</title>
   </head>
-  <body>
-    <main class="settings welcome">
-      <h1>Welcome to OpenCart</h1>
-      <p class="lead">Save products from any shop into one list. Three short steps and you are ready.</p>
+  <body class="welcome">
+    <header class="bar"><h1 class="brand">OpenCart</h1></header>
+    <main class="shelf">
       <section id="step-1" data-testid="step-1">
-        <h2 tabindex="-1">1. Your name</h2>
+        <h2 tabindex="-1"><span class="ask">What is your name?</span><span class="short">Your name</span></h2>
         <div class="done"><p id="name-done" data-testid="name-done"></p><button id="change-name" type="button" class="btn ghost" aria-label="Change your name" data-testid="change-name">Change</button></div>
         <p id="name-left" class="help after" data-testid="name-left"></p>
         <div class="body">
           <form id="name-form">
-            <label for="opencart-your-name">What should others call you?</label>
-            <div class="line">
-              <input id="opencart-your-name" name="opencart-your-name" autocomplete="name" maxlength="60" aria-describedby="name-help" data-testid="name" />
-            </div>
-            <p id="name-help" class="help">OpenCart needs it to save items. When you share a list, others see who added an item and whose account got which price. Shops can show each person another price.</p>
+            <p id="name-help" class="lead">Others see it next to the items and prices you save.</p>
+            <label for="opencart-your-name" class="vh">Your name</label>
+            <input id="opencart-your-name" name="opencart-your-name" class="field" autocomplete="name" maxlength="60" aria-describedby="name-help" data-testid="name" />
             <button class="btn primary" data-testid="save-name">Continue</button>
           </form>
-          <p id="name-msg" class="help" role="status" data-testid="name-msg"></p>
+          <p id="name-msg" role="status" data-testid="name-msg"></p>
         </div>
       </section>
       <section id="step-2" data-testid="step-2">
-        <h2 tabindex="-1">2. Shared list</h2>
+        <h2 tabindex="-1"><span class="ask">Do you have a key for a shared list?</span><span class="short">Shared list</span></h2>
+        <p class="later">next</p>
         <div class="done"><p id="list-done" data-testid="list-done"></p><button id="change-list" type="button" class="btn ghost" aria-label="Change the shared list" data-testid="change-list">Change</button><a id="list-settings" class="btn ghost" href="/options.html" aria-label="Change the shared list in Settings">Settings</a></div>
         <p id="sync-msg" class="help after" role="status" data-testid="sync-msg"></p>
         <div class="body">
-          <p>Several people can use one list. It is kept in Notion, an online notebook, and opens with a key.</p>
-          <fieldset>
-            <legend>Do you have a key for a shared list?</legend>
+          <p class="lead">Several people can use one list. It is kept in Notion, an online notebook.</p>
+          <fieldset class="ways">
+            <legend class="vh">Do you have a key for a shared list?</legend>
             <label class="choice"><input type="radio" name="way" value="have" data-testid="way-have" />I have a key</label>
             <label class="choice"><input type="radio" name="way" value="none" data-testid="way-none" />I have no key</label>
             <label class="choice"><input type="radio" name="way" value="new" data-testid="way-new" />Set up a new shared list</label>
           </fieldset>
           <div id="way-none" class="panel" hidden>
-            <p>Ask the person who runs the shared list for the <strong>Notion key</strong>.</p>
+            <p>Ask the person who runs the shared list for the <b>Notion key</b>.</p>
             <p>The key is like a password: anyone who has it can read, change and delete the whole list. So it should be sent only to you, not to a group chat.</p>
             <p>You can start without it now, and add the key later in Settings. Your items then go to the shared list too.</p>
           </div>
@@ -53,20 +52,21 @@
             <form id="key-form">
               <label for="token">Notion key</label>
               <div class="line">
-                <input id="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-help" data-testid="token" />
+                <input id="token" class="field" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-help" data-testid="token" />
                 <button class="btn primary" data-testid="connect">Connect</button>
               </div>
               <p id="token-help" class="help">Kept only in this browser and sent only to Notion. It is like a password: do not put it in a group chat.</p>
             </form>
             <div id="found" data-testid="found" hidden></div>
           </div>
-          <p id="msg" class="help" role="status" data-testid="msg"></p>
+          <p id="msg" role="status" data-testid="msg"></p>
           <p id="pictures" class="help" hidden>To see the pictures in Notion, add a gallery view to the database. Then open <b>Layout</b> &gt; <b>Card preview</b> and choose <b>Image</b>.</p>
           <button id="skip" type="button" class="btn secondary" data-testid="skip">Only on this computer for now</button>
         </div>
       </section>
       <section id="step-3" data-testid="step-3">
-        <h2 tabindex="-1">3. Save the first item</h2>
+        <h2 tabindex="-1"><span class="ask">Save your first item</span><span class="short">First item</span></h2>
+        <p class="later">last</p>
         <div class="body">
           <ol class="panel">
             <li>Click the puzzle piece next to Chrome's address bar, then the pin beside <b>OpenCart</b>. Its button now stays visible.</li>
@@ -74,7 +74,8 @@
             <li>Click the OpenCart button, check the values and click <b>Save item</b>.</li>
           </ol>
           <a class="btn primary" href="/list.html" data-testid="to-list">Open the list</a>
-          <p class="help">To change your name or the shared list later, open the list and click the gear.</p>
+          <video id="demo" data-testid="demo" src="/demo.webm" poster="/demo.jpg" width="1000" height="712" muted loop playsinline controls preload="none" disablepictureinpicture aria-label="Demo without sound, 18 seconds: on the page of a lamp in a made-up shop, someone clicks the OpenCart button. Its window fills in the picture, name, price, quantity, colour and light. A project is chosen, and a click on Save item saves the lamp. It appears at the top of the shopping list. The button at the end of its line opens the shop again, with a card that shows the saved colour, light and quantity."></video>
+          <p class="help">Your name and the shared list can be changed in the list: click the gear.</p>
         </div>
       </section>
     </main>

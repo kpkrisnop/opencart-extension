@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyExtracted } from '../src/lib/extracted';
 import { toItem } from '../src/lib/merge';
-import { counts, facets, filterItems, historyPoints, money, priceChange, sparkPoints, totals, withTag } from '../src/ui/logic';
+import { counts, facets, filterItems, historyPoints, money, priceChange, totals, withTag } from '../src/ui/logic';
 
 const mk = (o: any) => ({ ...toItem({ ...emptyExtracted(), name: o.name ?? 'x', price: o.price ?? 10, currency: 'THB', url: 'https://a/' + o.id, productId: o.id, qty: 1 }, { site: o.site ?? 's', capturedFrom: 'item', adapterVersion: null, tags: o.tags, project: o.project }), ...o.extra });
 
@@ -35,7 +35,7 @@ describe('ui logic', () => {
     expect(historyPoints({ ...it2, priceHistory: [], priceBy: 'Som' })).toMatchObject([{ price: 10, by: 'Som', at: it2.capturedAt, lowest: false }]);
     expect(historyPoints({ ...it2, priceHistory: [], price: null })).toEqual([]);
   });
-  it('price change, totals, tags, money, sparkline', () => {
+  it('price change, totals, tags, money', () => {
     const it2 = { ...items[0]!, priceHistory: [{ price: 100, at: 'a' }, { price: 80, at: 'b' }], qty: 2, price: 80 };
     expect(priceChange(it2)).toEqual({ from: 100, to: 80, diff: -20 });
     expect(priceChange(items[0]!)).toBeNull();
@@ -44,7 +44,5 @@ describe('ui logic', () => {
     expect(withTag(items[0]!, 'desk', false).tags).toEqual([]);
     expect(money(1234.5, 'THB')).toMatch(/1,234\.5/);
     expect(money(null, 'THB')).toBe('–');
-    expect(sparkPoints([10, 20], 72, 22)).toBe('2,20 70,2');
-    expect(sparkPoints([5, 5], 72, 22)).toBe('2,11 70,11');
   });
 });

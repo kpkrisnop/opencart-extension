@@ -20,7 +20,7 @@ export interface ExtractResult {
 /** What the popup says when a reader failed, or ''. */
 export function failedText(r: Pick<ExtractResult, 'source' | 'failed'>): string {
   if (!r.failed?.length) return '';
-  const after = 'Check the values, and choose Report extraction so it can be fixed.';
+  const after = 'Check the values, and choose Report a problem so it can be fixed.';
   if (r.source === 'generic' && r.failed.some((f) => f.source === 'generic')) return `This page could not be read. ${after}`;
   return `${r.failed[0]!.source} does not work on this page. ${r.source === 'generic' ? 'The general reader' : r.source} was used instead. ${after}`;
 }

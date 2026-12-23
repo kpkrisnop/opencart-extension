@@ -1,60 +1,128 @@
-:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); --accent: #141414; --on-accent: #fff; --focus: #1d5fbf; --ask: #92400e; }
-@media (prefers-color-scheme: dark) { :root { --accent: #f2f2f0; --on-accent: #0b0b0a; --focus: #6ea2ff; --ask: #f5d48a; } }
-* { box-sizing: border-box; }
-html { scroll-padding-bottom: 64px; --pk-bottom: 58px; /* the menus keep clear of the Save bar */ }
-[hidden] { display: none !important; }
-body { margin: 0; width: 380px; min-height: 340px; font: 13px/1.4 system-ui, -apple-system, "Noto Sans Thai", sans-serif; background: Canvas; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-header { display: flex; gap: 8px; align-items: baseline; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-header a { margin-left: auto; color: inherit; }
-main { padding: 12px 12px 0; display: grid; gap: 10px; }
-.view, .own { display: grid; gap: 10px; min-width: 0; }
-.muted { opacity: .65; font-size: 12px; }
-label { display: grid; gap: 3px; font-size: 12px; }
-label > span, legend { opacity: .7; font-size: 12px; }
-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-legend { padding: 0 0 3px; }
-input[type=text], input[type=number], input:not([type]), textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; width: 100%; min-width: 0; }
-textarea { resize: vertical; }
-.row2 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-.thumb { width: 64px; height: 64px; object-fit: contain; border-radius: 6px; border: 1px solid var(--line); float: right; margin-left: 8px; }
-button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
-button.small { padding: 4px 9px; font-size: 12px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-button:disabled { opacity: .5; cursor: default; }
-/* Save stays in reach however long the form is. */
-.actions { display: flex; gap: 8px; position: sticky; bottom: 0; margin: 0 -12px; padding: 10px 12px; background: Canvas; border-top: 1px solid var(--line); }
-main > p { margin: 0 0 10px; overflow-wrap: anywhere; }
-/* Nothing else to show: in the middle of what the header leaves free. */
-body:has(main > .no-name) { display: grid; grid-template-rows: auto 1fr; }
-main:has(> .no-name) { padding: 0; place-content: center; }
-/* Your own data (tags, project, notes) sits apart from the fields read off the page. */
-.own { padding-top: 12px; border-top: 1px solid var(--line); }
-.variants { display: grid; gap: 6px; }
-.variants:not(:empty) { margin-bottom: 6px; }
-.variant { display: grid; grid-template-columns: 2fr 3fr auto; gap: 6px; }
-.ask { margin: 0; color: var(--ask); font-size: 12px; font-weight: 600; }
-.specs summary { cursor: pointer; font-size: 12px; opacity: .8; }
-.pairs { display: grid; grid-template-columns: minmax(80px, auto) 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
-.pairs dt { opacity: .7; }
-.pairs dd { margin: 0; overflow-wrap: anywhere; }
-.specs .pairs { grid-template-columns: 2fr 3fr; margin-top: 6px; max-height: 160px; overflow: auto; }
-.warn { padding: 8px; border-radius: 6px; background: color-mix(in srgb, orange 20%, transparent); font-size: 12px; }
-.warn p { margin: 0; }
-.dup { display: grid; gap: 6px; padding: 10px; scroll-margin-bottom: 64px; }
-.dup button { background: Canvas; }
-.dup button.primary { background: var(--accent); }
-.dup fieldset { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
-.answers { display: flex; flex-wrap: wrap; gap: 6px; }
-.pick { display: flex; gap: 6px; align-items: center; }
-.pick input { margin: 0; }
-.ok { color: #2a9d55; font-weight: 600; }
-.err { color: #d33; }
-ul.rows { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
-ul.rows li { display: grid; grid-template-columns: auto 40px 1fr; gap: 8px; align-items: start; padding: 8px; border-bottom: 1px solid var(--line); }
-ul.rows li:last-child { border-bottom: 0; }
-ul.rows img { width: 40px; height: 40px; object-fit: contain; }
-ul.rows input[type=number] { width: 80px; }
-ul.rows label.ask { margin-top: 4px; }
-.name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-@media (prefers-color-scheme: dark) { .ok { color: #6cc072; } .err { color: #ff7a72; } }
+/* The popup: 380 px wide, at most 600 high. The look comes from src/ui/base.css. */
+html { --pk-bottom: 106px; scroll-padding-bottom: 116px; /* the menus and the cursor keep clear of the Save bar */ }
+body { display: grid; grid-template: auto 1fr / minmax(0, 1fr); width: 380px; min-height: 340px; }
+.bar { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 6px 0 16px; }
+.brand { font-size: 21px; }
+#shop { min-width: 0; overflow: hidden; color: var(--bar-mute); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+#open-list { margin-left: auto; }
+main { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px 0; }
+main > .note { margin-bottom: 4px; }
+
+/* Nothing to fill in: one thing in the middle, on the shelf. */
+main:has(> :is(.no-name, .reading, .unread)) { position: relative; justify-content: center; padding: 0; }
+main:has(> :is(.no-name, .reading, .unread))::before { content: ""; position: absolute; inset: calc(50% - 11px) 0 auto; height: 22px; border: solid var(--edge); border-width: 1px 0; background: var(--steel); }
+main > :is(.no-name, .reading, .unread) { position: relative; align-self: center; }
+.no-name .btn { --control: 60px; padding: 0 26px; font-size: 18px; }
+.actions .no-name .btn { --control: 48px; width: 100%; margin-top: 8px; }
+.reading { padding: 12px 20px; border: 1px dashed var(--edge); background: var(--label); color: var(--mute); }
+.unread { display: grid; gap: 6px; margin: auto 16px; padding: 14px 16px; border: 1px solid var(--edge); background: var(--label); overflow-wrap: anywhere; }
+
+/* The product, and its price label on the shelf. */
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+fieldset { min-width: 0; }
+.view > .note { margin-bottom: 4px; }
+.what { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; align-items: center; }
+.what .pic { width: 76px; height: 76px; }
+.what .noimg .ic { width: 28px; height: 28px; }
+.what textarea { field-sizing: content; width: 100%; max-height: 104px; padding: 4px 6px; border: 1px solid transparent; background: none; font-size: 16px; font-weight: 600; line-height: 1.5; resize: none; display: block; }
+.what textarea:is(:hover, :focus) { border-color: var(--edge); background: var(--label); }
+.what textarea:placeholder-shown { border-color: var(--ink); }
+.stand { margin: 6px 0; }
+.big { display: grid; grid-template-columns: minmax(0, 1fr) 128px; min-height: 104px; border-color: var(--edge); border-bottom: 0; }
+.stand .rail { margin: 0 -16px; }
+.big label { font-size: 13px; font-weight: 600; }
+.cost { min-width: 0; padding: 7px 12px 0; }
+.cap { display: flex; align-items: center; gap: 4px; height: 21px; }
+.cap input { field-sizing: content; min-width: 40px; max-width: 110px; height: 21px; padding: 0 5px; border: 1px solid transparent; background: none; color: var(--mute); font-size: 13px; }
+.cap input:is(:hover, :focus) { border-color: var(--edge); color: var(--ink); }
+.cap input:placeholder-shown { border: 2px solid var(--ink); }
+.cap input::placeholder { color: var(--ink); }
+.big .p { --size: 60px; align-items: center; height: 1.1em; margin-top: calc((66px - 1.1em) / 2); }
+.big .p .cur { align-self: flex-start; margin-top: .18em; }
+.big .p input { flex: 0 1 auto; field-sizing: content; min-width: 1.2ch; max-width: 100%; height: 1.05em; padding: 0; border: 0; background: none; line-height: 1; }
+.big .p input:placeholder-shown { min-width: 100%; border-bottom: 3px solid var(--ink); }
+.big .p input::placeholder { font-size: .7em; }
+.big input:focus-visible { outline-offset: 0; }
+input[type=number] { appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button { appearance: none; }
+.count { min-width: 0; padding: 7px 10px 6px; border-left: 1px dashed var(--edge); }
+.step { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; height: 38px; margin-top: 3px; border: 1px solid var(--edge); }
+.step button { display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.step button:hover { background: var(--steel); }
+.step input { width: 100%; padding: 0; border: 0; background: none; font-size: 20px; font-weight: 800; font-stretch: 75%; text-align: center; }
+.step:has(input:placeholder-shown, input:invalid) { border: 2px solid var(--ink); }
+.total { margin-top: 5px; font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+/* Something the shopper has to answer. */
+.ask { font-size: 13px; font-weight: 700; }
+
+/* A caption on the left, its field on the right. */
+.f, .own .pk { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 0 8px; align-items: center; --control: 36px; }
+.f.top { align-items: start; }
+.f.top > span { padding-top: 8px; }
+.f > span, .pk-cap { color: var(--mute); font-size: 13px; }
+.add { display: flex; align-items: center; gap: 12px; }
+.add .btn { flex: 1; }
+.add .none { font-size: 13px; font-weight: 700; }
+.variants:empty { display: none; }
+.own, .variants, .inside, .extra { display: grid; gap: 8px; min-width: 0; }
+.variant { display: grid; grid-template-columns: 82px minmax(0, 1fr) 24px; gap: 0 4px; align-items: center; --control: 36px; }
+.variant > :first-child:not(:placeholder-shown) { padding: 0 4px 0 0; border-color: transparent; background: none; color: var(--mute); font-size: 13px; text-overflow: ellipsis; }
+.variant > :first-child:is(:hover, :focus) { border-color: var(--edge); background: var(--label); padding-left: 4px; }
+.variant > :nth-child(2) { margin-left: 4px; width: calc(100% - 4px); }
+.x { display: grid; place-items: center; width: 24px; height: 36px; padding: 0; border: 0; background: none; color: var(--mute); cursor: pointer; }
+.x:hover { background: var(--ink); color: var(--on-ink); }
+.x .ic { width: 15px; height: 15px; }
+
+.more summary { display: flex; align-items: center; gap: 4px; min-height: 36px; font-weight: 600; list-style: none; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary span { margin-left: 4px; color: var(--mute); font-size: 13px; font-weight: 400; }
+.more summary .ic { rotate: -90deg; transition: rotate .14s ease-out; }
+.more[open] summary .ic { rotate: 0deg; }
+.more[open] summary span { display: none; }
+.inside { padding: 2px 0 14px; }
+.specs summary { min-height: 28px; font-size: 13px; font-weight: 600; }
+.specs summary::before { content: none; }
+.pairs { display: grid; grid-template-columns: 2fr 3fr; gap: 4px 12px; max-height: 170px; overflow: auto; font-size: 13px; }
+.pairs dt { color: var(--mute); }
+.pairs dd { overflow-wrap: anywhere; }
+
+/* A cart: the rows of the page, each with its label. */
+.all { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
+.sum { font-weight: 700; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.pick { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.rows { margin: 0 -16px 6px; border-top: 1px solid var(--line); }
+.rows li { display: grid; grid-template-columns: 18px 48px minmax(0, 1fr) 84px; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--row); }
+.rows .pic { width: 48px; height: 48px; }
+.rows .about, .worth { min-width: 0; }
+.name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; overflow-wrap: anywhere; }
+.worth { display: grid; justify-items: end; gap: 2px; }
+.worth .label { width: 100%; padding: 4px 7px; }
+.worth .p { --size: 20px; }
+.worth .p.none { --size: 14px; }
+.num { font-size: 16px; font-weight: 700; font-stretch: 75%; }
+.rows .ask { display: grid; gap: 4px; margin-top: 4px; }
+.rows .ask .field { --control: 32px; width: 84px; border: 2px solid var(--ink); }
+
+/* Save, and the answer to it, stay in reach however long the form is. */
+.actions { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 2px; margin: auto -16px 0; padding: 10px 16px 6px; border-top: 1px solid var(--line); background: var(--row); }
+.actions > .primary { --control: 48px; font-size: 17px; }
+.actions > .ghost { --control: 32px; color: var(--mute); font-size: 13px; font-weight: 500; }
+.actions > .ghost:hover { color: var(--ink); }
+[data-testid=status]:not(:empty) { max-height: 500px; margin-bottom: 8px; overflow: auto; overflow-wrap: anywhere; }
+.ok { font-weight: 700; }
+.err { color: var(--red); font-weight: 600; }
+/* Two marks that say "saved" and "not saved" without colour. */
+:is(.ok, .err)::before { display: inline-block; width: 20px; margin-right: 8px; background: var(--ink); color: var(--on-ink); font-weight: 800; line-height: 20px; text-align: center; }
+.ok::before { content: "✓" / ""; }
+.err::before { content: "!" / ""; background: var(--red); color: var(--on-red); }
+/* While the question is open its own buttons save. */
+.actions:has(.dup) > :is(.primary, .ghost) { display: none; }
+.dup { display: grid; gap: 8px; padding: 3px; }
+.dup h2 { font-size: 22px; font-weight: 800; font-stretch: 62.5%; line-height: 1.15; }
+.answers { display: grid; gap: 6px; }
+.dup fieldset { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid=status]:has(.dup) { animation: up .16s ease-out; }
+  @keyframes up { from { translate: 0 12px; } }
+}
+@media (prefers-reduced-motion: reduce) { .more summary .ic { transition: none; } }

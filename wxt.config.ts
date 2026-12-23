@@ -1,4 +1,6 @@
+import { rmSync } from 'node:fs';
 import { defineConfig } from 'wxt';
+import { fontProblem } from './scripts/check-fonts';
 
 // OPENCART_FIXED_ID=1: the same extension with a fixed id, in a folder of its own (docs/fixed-id.md). A different id means a
 // different, empty list, so this must never reach .output/chrome-mv3. The key is a public key: safe to commit.
@@ -9,6 +11,15 @@ export default defineConfig({
   srcDir: 'src',
   publicDir: 'src/public', // the icon; its drawing is in docs/icon/final
   outDir: fixedId ? '.output-fixed-id' : '.output',
+  hooks: {
+    // For every way to build: build, zip and zip:share. Not for dev, which serves the fonts from node_modules.
+    'build:done': (wxt) => {
+      const problem = wxt.config.command === 'build' && fontProblem(wxt.config.outDir);
+      if (!problem) return;
+      rmSync(wxt.config.outDir, { recursive: true, force: true }); // so that nobody loads it
+      throw new Error(problem);
+    },
+  },
   manifest: {
     name: 'OpenCart',
     description: 'Save products from any shop into one list, with tags and projects.',

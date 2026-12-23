@@ -11,6 +11,7 @@ import { mountApp } from '../src/ui/app';
 import { colorOf } from '../src/ui/chips';
 import { facets, filterItems, emptyFilters, withTag } from '../src/ui/logic';
 import { picker, type PickerOpts } from '../src/ui/picker';
+import { apart, ratio, tokens } from './contrast';
 
 const mk = (n: string, o: Partial<Item> = {}): Item => ({ ...toItem({ ...emptyExtracted(), name: 'Item ' + n, price: 10, currency: 'THB', url: 'https://x.test/' + n, productId: n, qty: 1 }, { site: 's', capturedFrom: 'item', adapterVersion: null }), id: n, ...o });
 const until = (ok: () => unknown) => vi.waitFor(async () => { if (!(await ok())) throw new Error('not yet'); });
@@ -209,10 +210,10 @@ describe('picker', () => {
 
 describe('colours', () => {
   beforeEach(() => fakeBrowser.reset());
-  it('a name always gets the same colour, whatever its case, and never "default"', () => {
+  it('a name always gets the same colour, whatever its case, and never a grey', () => {
     expect(colorOf('tags', 'Desk')).toBe(colorOf('tags', ' desk '));
     const used = new Set(['a', 'b', 'c', 'desk', 'kitchen', 'ที่นอน', '家具', 'x1', 'x2', 'x3', 'x4', 'x5'].map((n) => colorOf('tags', n)));
-    expect(used.has('default')).toBe(false);
+    expect([used.has('default'), used.has('gray')]).toEqual([false, false]);
     expect(used.size).toBeGreaterThan(3);
   });
   it('Notion\'s colour wins when connected, and chips follow a change without being rebuilt', async () => {
@@ -227,18 +228,17 @@ describe('colours', () => {
     await setNotionColors(null);
     await until(() => chip.classList.contains('c-' + own));
   });
-  it('colours keep 4.5:1 between text and background, in light and dark', () => {
+  it('every colour can be read at 4.5:1 on every line, chip and menu, and is not the red of delete or the yellow of a lower price', () => {
     const css = readFileSync('src/ui/picker.css', 'utf8');
     const [light, dark] = css.split('@media (prefers-color-scheme: dark)') as [string, string];
-    const lum = (hex: string) => {
-      const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
-    };
-    const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05); };
-    for (const [mode, text] of [['light', light], ['dark', dark]] as const) {
-      const found = [...text.matchAll(/\.c-(\w+) \{ --chip-bg: (#\w{6}); --chip-fg: (#\w{6}); \}/g)];
+    for (const [mode, text, on] of [['light', light, tokens.light], ['dark', dark, tokens.dark]] as const) {
+      const found = [...text.matchAll(/\.c-(\w+) \{ --tag: (#\w{6}); \}/g)];
       expect(found.map((m) => m[1]), mode).toEqual([...COLORS]);
-      for (const [, name, bg, fg] of found) expect(ratio(bg!, fg!), `${mode} ${name}`).toBeGreaterThanOrEqual(4.5);
+      for (const [, name, tag] of found) {
+        // row: a line. shelf: bought or dropped. steel: ticked, and chips. label: menus.
+        for (const under of ['row', 'shelf', 'steel', 'label']) expect(ratio(tag!, on[under]!), `${mode} ${name} on ${under}`).toBeGreaterThanOrEqual(4.5);
+        for (const other of ['red', 'low']) expect(apart(tag!, on[other]!), `${mode} ${name} and ${other}`).toBeGreaterThan(8);
+      }
     }
   });
 });

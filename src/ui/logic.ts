@@ -56,12 +56,27 @@ export function historyPoints(it: Item): { price: number; currency: string | nul
     .reverse().sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Change from the first saved price to the current one. null with fewer than two points or no change. */
+/** Change from the first saved price to the current one. null with fewer than two points, no change, or no price now (it can be emptied in Notion). */
 export function priceChange(it: Item): { from: number; to: number; diff: number } | null {
   const h = pricePoints(it);
-  if (h.length < 2) return null;
+  if (it.price === null || h.length < 2) return null;
   const from = h[0]!, to = h[h.length - 1]!;
   return from === to ? null : { from, to, diff: Math.round((to - from) * 100) / 100 };
+}
+
+/** Still to buy. Only then does a lower or higher price matter. */
+export const toBuy = (it: Item) => it.status === 'want' || it.status === 'in-cart';
+
+/** How often the price changed, in the item's current currency. */
+export const priceMoves = (it: Item) => pricePoints(it).filter((p, i, all) => i > 0 && p !== all[i - 1]).length;
+
+/** Since when the current price holds. */
+export function priceSince(it: Item): string {
+  const same = it.priceHistory.filter((p) => (p.currency ?? it.currency) === it.currency), last = same.at(-1);
+  if (!last) return it.capturedAt;
+  let i = same.length - 1;
+  while (i > 0 && same[i - 1]!.price === last.price) i--;
+  return same[i]!.at;
 }
 
 export function withTag(it: Item, tag: string, add: boolean): Item {
@@ -80,22 +95,28 @@ export function totals(items: Item[]): Record<string, number> {
   return t;
 }
 
-export function money(v: number | null, currency: string | null): string {
-  if (v === null) return '–';
-  try { if (currency) return new Intl.NumberFormat('th-TH', { style: 'currency', currency, maximumFractionDigits: 2 }).format(v); } catch { /* unknown code */ }
-  return new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 }).format(v) + (currency ? ' ' + currency : '');
+const CURRENCIES = new Set((Intl as unknown as { supportedValuesOf(key: 'currency'): string[] }).supportedValuesOf('currency'));
+/** A currency code the browser knows. Pages also give words such as "บาท". */
+export const knownCurrency = (c: string | null) => CURRENCIES.has((c ?? '').toUpperCase());
+
+/** A price in pieces, for the label. An unknown currency goes behind the number. */
+export function moneyParts(v: number, currency: string | null): { type: string; value: string }[] {
+  const o: Intl.NumberFormatOptions & { trailingZeroDisplay: 'stripIfInteger' } = { maximumFractionDigits: 2, trailingZeroDisplay: 'stripIfInteger' };
+  try { if (currency) return new Intl.NumberFormat('th-TH', { style: 'currency', currency, ...o }).formatToParts(v); } catch { /* unknown code */ }
+  const parts: { type: string; value: string }[] = new Intl.NumberFormat('th-TH', o).formatToParts(v);
+  return currency ? [...parts, { type: 'literal', value: ' ' }, { type: 'currency', value: currency }] : parts;
 }
 
-/** SVG polyline points for a price history in a w x h box (flat line in the middle when all prices are equal). */
-export function sparkPoints(prices: number[], w: number, h: number, pad = 2): string {
-  if (!prices.length) return '';
-  const min = Math.min(...prices), max = Math.max(...prices);
-  const n = prices.length;
-  return prices.map((p, i) => {
-    const x = n === 1 ? w / 2 : pad + (i * (w - 2 * pad)) / (n - 1);
-    const y = max === min ? h / 2 : pad + ((max - p) * (h - 2 * pad)) / (max - min);
-    return `${+x.toFixed(1)},${+y.toFixed(1)}`;
-  }).join(' ');
-}
+/** "฿350" and "฿88.50": no cents where there are none, as on a label. */
+export const money = (v: number | null, currency: string | null): string => (v === null ? '–' : moneyParts(v, currency).map((p) => p.value).join(''));
+
+/** "3 Dec", with the year when it is not this one. */
+export const day = (iso: string) => {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+};
 
 export const STATUS_LABEL: Record<StatusFilter, string> = { all: 'All', want: 'Want', 'in-cart': 'In cart', bought: 'Bought', dropped: 'Dropped' };
+
+const SITE_LABEL: Record<string, string> = { 'shopee.co.th': 'Shopee', 'aliexpress.com': 'AliExpress', 'homepro.co.th': 'HomePro', 'thaiwatsadu.com': 'Thaiwatsadu' };
+export const siteName = (site: string) => SITE_LABEL[site] ?? site;

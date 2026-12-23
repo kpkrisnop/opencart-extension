@@ -1,5 +1,4 @@
-.sync { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
-.sync[hidden], .sync-error[hidden] { display: none; }
-.sync-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.sync-line .btn { height: 28px; padding: 0 10px; font-size: 13px; }
-.sync .sync-error { margin: 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); overflow-wrap: anywhere; }
+.sync { display: grid; gap: 8px; padding: 0 var(--pad, 0px) 10px; font-size: 13px; }
+.sync-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; color: var(--mute); }
+.sync-line .btn { --control: 28px; padding: 0 8px; font-size: 13px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.sync-line .btn:disabled { background: none; color: var(--mute); }

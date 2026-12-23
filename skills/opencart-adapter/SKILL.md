@@ -1,6 +1,6 @@
 ---
 name: opencart-adapter
-description: Add or fix an OpenCart site adapter (declarative JSON that extracts product name, price, variants, specs and qty from a shop's item and cart pages). Use when OpenCart extracts wrong or empty fields on a shop, when a "Report extraction" file from ~/Downloads/opencart-reports needs handling or when adding support for a new shop. Works inside a checkout of the OpenCart repo, explains how to get one, and how to offer the fix to everyone.
+description: Add or fix an OpenCart site adapter (declarative JSON that extracts product name, price, variants, specs and qty from a shop's item and cart pages). Use when OpenCart extracts wrong or empty fields on a shop, when a "Report a problem" file from ~/Downloads/opencart-reports needs handling or when adding support for a new shop. Works inside a checkout of the OpenCart repo, explains how to get one, and how to offer the fix to everyone.
 ---
 
 # OpenCart adapters
@@ -46,7 +46,7 @@ Fix the adapter, not the test: change expected.json only when it contradicts wha
 ## Add a site
 
 1. `new <site> <domain>` (`<site>` in small letters, digits and `-`), then `snapshot` one item page with variants (`item-1`) and one without (pass the name `item-2`). `snapshot` exits 1 after writing the files when its privacy check finds something: remove that by hand. Correct each expected.json by hand.
-2. A cart page needs a logged-in browser: ask the user to open their cart and use **Report extraction**. Without that fixture, write the cart page from what you know and set `"verified": false`.
+2. A cart page needs a logged-in browser: ask the user to open their cart and use **Report a problem**. Without that fixture, write the cart page from what you know and set `"verified": false`.
 3. Fix `match` for each page type, then follow "Fix a site" from step 2.
 4. `productId` must be identical on the item page and the cart row, or the two saves will not merge. If the cart does not show the chosen size, read `idPerVariant` in `docs/adapters.md`.
 
@@ -81,7 +81,7 @@ Do not read `__NEXT_DATA__` or other page-state scripts, not even as a fallback.
 
 ## Common traps
 
-- On shops that change page without a reload, JSON-LD, canonical and meta tags can also stay behind. Fixtures from `snapshot` are fresh loads and never show this. To check, ask the user to open one product, click through to another and use **Report extraction**; every value must belong to the product in the URL.
+- On shops that change page without a reload, JSON-LD, canonical and meta tags can also stay behind. Fixtures from `snapshot` are fresh loads and never show this. To check, ask the user to open one product, click through to another and use **Report a problem**; every value must belong to the product in the URL.
 - JSON-LD can hold another language, a shortened name or another variant's price. Compare it with the visible page.
 - The first price in a block is often the crossed-out one. `price` is what the shopper pays for one piece, `originalPrice` the full price.
 - A cart row often shows the total of the line (รวม, "Subtotal"). With quantity 1 it looks like the unit price. Mark such a source `"perQty": true`.

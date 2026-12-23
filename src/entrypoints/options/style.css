@@ -1,19 +1,23 @@
-.settings { max-width: 640px; margin: 0 auto; padding: 32px 24px; }
-.settings section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 20px 24px; margin-top: 16px; }
-.settings h2 { font-size: var(--fs-section); font-weight: 600; margin: 0 0 4px; }
-.settings p { margin: 0; overflow-wrap: anywhere; }
-.settings label { display: block; margin: 16px 0 6px; font-weight: 500; }
-.line { display: flex; gap: 8px; }
-.line[hidden] { display: none; }
-.line input, .line select { flex: 1; min-width: 0; height: var(--control-height); padding: 0 10px; border-radius: var(--radius-control); border: 1px solid var(--control); background: var(--surface); }
-.settings .offer { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); font-weight: 400; }
-.offer strong { font-weight: 600; }
-.settings .offer[hidden] { display: none; }
-.offer input { flex: none; margin-top: 2px; }
-.help { color: var(--muted); font-size: 13px; margin-top: 8px !important; }
-ol.help { margin: 8px 0 0; padding-left: 20px; }
-#sync { margin-top: 16px; }
-#name-form > .btn { margin-top: 12px; }
-#to-list, #to-welcome { display: inline-flex; align-items: center; margin-bottom: 16px; text-decoration: none; }
-#to-list { color: inherit; }
-#sync-status { margin-top: 8px; }
+/* Settings: the topic on the left, its fields on the right. */
+body > .bar { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 13px 0 24px; }
+.settings { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }
+.settings h1 { margin-bottom: 22px; font-size: 44px; font-weight: 800; font-stretch: 62.5%; line-height: 1.05; }
+.settings section { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px 30px; padding: 26px 0 30px; border-top: 1px solid var(--edge); }
+.settings h2 { font-size: 24px; font-weight: 800; font-stretch: 62.5%; line-height: 1.15; }
+.settings label:not(.offer) { display: block; margin: 0 0 6px; font-weight: 600; }
+.settings form + * , .settings #target > label ~ label { margin-top: 22px !important; }
+.settings .help { margin-top: 8px; }
+.settings [role=status]:empty { display: none; }
+.settings [role=status] { font-weight: 600; overflow-wrap: anywhere; }
+#name-form > .btn { margin-top: 14px; }
+#name-msg, #msg { margin-top: 14px !important; }
+#sync-status:not(:empty) { margin-top: 4px; }
+#sync { margin-top: 4px; }
+#token-form { margin-top: 20px; }
+details summary { margin-top: 8px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+ol.help { padding-left: 20px; }
+.again { padding-top: 22px; border-top: 1px solid var(--edge); }
+@media (max-width: 640px) {
+  .settings { padding: 22px 14px 48px; }
+  .settings section { grid-template-columns: minmax(0, 1fr); }
+}

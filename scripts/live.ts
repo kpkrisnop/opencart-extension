@@ -5,7 +5,7 @@ export type LivePage = { finalUrl: string } & ({ blocked: true } | { blocked: fa
 /** Rendered DOM of a public page in headless Chromium. Read-only: no login, no clicks. Refuses shopee; reports any bot check as blocked. */
 export async function openLive(url: string, { wait = 6000, headed = false } = {}): Promise<LivePage> {
   if (!/^https?:\/\//.test(url)) throw new Error('not an http(s) url: ' + url);
-  if (/shopee\./.test(new URL(url).hostname)) throw new Error('refusing: shopee blocks automated tabs with a captcha. Use "Report extraction" in the popup instead.');
+  if (/shopee\./.test(new URL(url).hostname)) throw new Error('refusing: shopee blocks automated tabs with a captcha. Use "Report a problem" in the popup instead.');
   const browser = await chromium.launch({ channel: 'chromium', headless: !headed });
   try {
     const page = await browser.newPage({ locale: 'th-TH' });

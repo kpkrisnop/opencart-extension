@@ -1,68 +1,93 @@
 import type { Item } from './schema';
-import { variantText } from './variants';
+import { cardData, showCard, type CardData } from '../ui/shop-card';
 
-export interface OverlayData { name: string; variant: string | null; qty: number; price: number | null; currency: string | null }
+/** Where a shop's page opens: a tab in front, a tab behind this one, or a window of its own. */
+export type OpenHow = 'front' | 'behind' | 'window';
 
-// One storage entry per tab: tabs finish loading at the same time, and storage has no atomic update.
+/** A card that waits for its page. opened: when the tab was there. */
+interface Pending { data: CardData; opened: number }
+
+// One storage entry per tab: tabs load at the same time, and storage has no atomic update.
 const key = (tabId: number) => 'overlay:' + tabId;
 
 export const hasLink = (it: Item) => /^https?:/i.test(it.url);
 
-/** Open each item in a background tab; the overlay with the saved variant/qty is shown once the tab loads. */
-export async function openItems(items: Item[]) {
-  for (const it of items.filter(hasLink)) {
-    const tab = await browser.tabs.create({ url: it.url, active: false }).catch(() => null); // a refused link must not stop the rest
-    if (tab?.id === undefined) continue;
-    const data: OverlayData = { name: it.name, variant: variantText(it.variants) || null, qty: it.qty, price: it.price, currency: it.currency };
-    await browser.storage.session.set({ [key(tab.id)]: data });
-    // A fast page can finish loading before the entry was stored: inject now.
-    if ((await browser.tabs.get(tab.id).catch(() => null))?.status === 'complete') await injectPending(tab.id);
-  }
+/** from: the tab of the list. As with a plain link, the new tab stands beside it, tabs opened behind keep their order, and closing the new one leads back. */
+async function openTab(url: string, how: OpenHow, from?: { id?: number; windowId?: number }) {
+  if (how === 'window') return (await browser.windows.create({ url }))?.tabs?.[0];
+  const tab = { url, active: how === 'front' };
+  if (from?.id === undefined) return browser.tabs.create(tab);
+  const all = await browser.tabs.query({ windowId: from.windowId });
+  let index = all.findIndex((t) => t.id === from.id) + 1;
+  while (how === 'behind' && index && all[index]?.openerTabId === from.id) index++;
+  return browser.tabs.create({ ...tab, openerTabId: from.id, windowId: from.windowId, ...(index && { index }) }).catch(() => browser.tabs.create(tab)); // the list was closed or moved meanwhile
 }
 
-async function injectPending(tabId: number) {
-  const data = (await browser.storage.session.get(key(tabId)))[key(tabId)] as OverlayData | undefined;
-  if (!data) return;
-  try {
-    await browser.scripting.executeScript({ target: { tabId }, func: showOverlay, args: [data] });
-  } catch { return; } // an error page: keep the entry for the reload
-  await browser.storage.session.remove(key(tabId));
+/** Open each item. The card with the saved variant and quantity is shown once its page can be read. No page hears where the click came from.
+ *  how: a click on one link. It then throws when Chrome refused, so that the click is not lost without a word. */
+export async function openItems(items: Item[], how?: OpenHow, from?: { id?: number; windowId?: number }) {
+  let opened = 0;
+  for (const it of items.filter(hasLink)) {
+    let id: number | undefined;
+    try { id = (await openTab(it.url, how ?? 'behind', from))?.id; } catch { continue; } // a refused link must not stop the rest
+    const at = Date.now();
+    opened++;
+    if (id === undefined) continue;
+    // The page is open. Whatever fails from here costs only the card, and must not open the page a second time.
+    try {
+      await browser.storage.session.set({ [key(id)]: { data: cardData(it), opened: at } satisfies Pending });
+      void look(id); // a fast page can be there already
+    } catch { /* no card */ }
+  }
+  if (how && !opened) throw new Error('Chrome did not open the page.');
 }
+
+/** Runs in the page: when it started. Not performance.timeOrigin, which is wrong after the computer has slept. A page that Chrome loaded ahead
+ *  of a click starts when it is shown, not when it was loaded. */
+export function pageStart() {
+  const [nav] = performance.getEntriesByType('navigation') as (PerformanceNavigationTiming & { activationStart?: number })[];
+  return Date.now() - performance.now() + (nav?.activationStart ?? 0);
+}
+/** The first page starts with its tab. Nobody goes to another one within this time. */
+const LATEST_MS = 100;
+
+/** The card goes to the first page seen, if that page started no later than LATEST_MS after the tab was opened. After that, or if it started
+ *  later, the entry is deleted. Chrome does not tell who made a page change, and a missing card is better than one on a wrong page. */
+async function lookNow(tabId: number, complete: boolean, again = 5): Promise<void> {
+  const e = (await browser.storage.session.get(key(tabId)))[key(tabId)] as Pending | undefined;
+  if (!e) return;
+  const drop = () => browser.storage.session.remove(key(tabId));
+  let page;
+  try {
+    [page] = await browser.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: pageStart });
+  } catch (x) {
+    // An error page, or one no extension may read. Otherwise there is no page yet.
+    if (complete || /error page/i.test(String(x))) await drop();
+    return;
+  }
+  if (typeof page?.result !== 'number') return;
+  if (page.result > e.opened + LATEST_MS) return drop();
+  try {
+    // To this document, not to whatever the tab shows by then. Chrome waits until it can be read.
+    await browser.scripting.executeScript({ target: { tabId, documentIds: [page.documentId] }, func: showCard, args: [e.data] });
+  } catch {
+    // The document is gone. Or it never was: asked while a tab is still empty, Chrome answers from the first page but with the id of the empty
+    // one. Look again, by the same rule: a page that replaced the first one at once still started in time.
+    if (again) return lookNow(tabId, complete, again - 1);
+  }
+  await drop();
+}
+
+// One after the other for each tab: Chrome reports a page in several steps.
+const queue = new Map<number, Promise<unknown>>();
+function inTurn(tabId: number, fn: () => Promise<unknown>) {
+  const p = (queue.get(tabId) ?? Promise.resolve()).then(fn).catch(() => {});
+  queue.set(tabId, p);
+  return p.then(() => { if (queue.get(tabId) === p) queue.delete(tabId); });
+}
+const look = (tabId: number, complete = false) => inTurn(tabId, () => lookNow(tabId, complete));
 
 export function watchTabsForOverlay() {
-  browser.tabs.onUpdated.addListener((tabId, info) => {
-    if (info.status === 'complete') injectPending(tabId);
-  });
-}
-
-/** Injected into the shop page. Self-contained: no imports. */
-export function showOverlay(d: OverlayData) {
-  document.getElementById('opencart-overlay')?.remove();
-  const box = document.createElement('div');
-  box.id = 'opencart-overlay';
-  box.setAttribute('role', 'status');
-  box.style.cssText =
-    'position:fixed;top:12px;right:12px;z-index:2147483647;max-width:320px;padding:12px 36px 12px 14px;border-radius:10px;' +
-    'background:#111;color:#fff;font:13px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-  const line = (label: string, value: string) => {
-    const p = document.createElement('div');
-    const b = document.createElement('b');
-    b.textContent = label + ' ';
-    p.append(b, value);
-    box.append(p);
-  };
-  const title = document.createElement('div');
-  title.textContent = 'OpenCart: saved choice';
-  title.style.cssText = 'font-weight:600;margin-bottom:4px;opacity:.7';
-  box.append(title);
-  line('Variant:', d.variant || '(none)');
-  line('Qty:', String(d.qty));
-  if (d.price !== null) line('Saved price:', `${d.price} ${d.currency ?? ''}`.trim());
-  const x = document.createElement('button');
-  x.textContent = '×';
-  x.setAttribute('aria-label', 'Close');
-  x.style.cssText = 'position:absolute;top:6px;right:8px;background:none;border:0;color:#fff;font-size:18px;cursor:pointer';
-  x.onclick = () => box.remove();
-  box.append(x);
-  document.body.append(box);
+  browser.tabs.onUpdated.addListener((tabId, info) => { if (info.status || info.url) void look(tabId, info.status === 'complete'); });
+  browser.tabs.onRemoved.addListener((tabId) => { void inTurn(tabId, () => browser.storage.session.remove(key(tabId))); });
 }

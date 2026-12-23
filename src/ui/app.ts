@@ -1,4 +1,4 @@
-import '@fontsource-variable/geist';
+import './base.css';
 import './app.css';
 import { liveQuery } from 'dexie';
 import { db } from '../lib/db';
@@ -12,8 +12,10 @@ import { mountSync, removeItems } from './sync';
 import { choiceKey } from '../lib/choices';
 import { chip } from './chips';
 import { historyTip } from './history';
+import { icon } from './icons';
+import { priceLabel } from './label';
 import { picker } from './picker';
-import { counts, emptyFilters, facets, filterExceptStatus, filterItems, historyPoints, money, priceChange, pricePoints, sparkPoints, STATUS_LABEL, totals, withTag, type Filters, type StatusFilter } from './logic';
+import { counts, day, emptyFilters, facets, filterExceptStatus, filterItems, money, priceChange, siteName, STATUS_LABEL, toBuy, totals, withTag, type Filters, type StatusFilter } from './logic';
 
 type Kids = (Node | string | null | undefined | false)[];
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: Kids): HTMLElementTagNameMap[K] {
@@ -27,23 +29,9 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
   el.append(...(kids.filter((x) => x !== null && x !== undefined && x !== false) as (Node | string)[]));
   return el;
 }
-const svg = (markup: string) => { const t = document.createElement('template'); t.innerHTML = markup.trim(); return t.content.firstElementChild!; };
-const ICON = {
-  list: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
-  ext: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
-  panel: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>',
-  grid: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>',
-  noimg: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3.5 17.5l5-4.5 3.5 3 4-4 4.5 4"/></svg>',
-  // Mark: a cart basket drawn as an open square with two wheels, in ink.
-  mark: '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect width="28" height="28" rx="7" style="fill:var(--accent)"/><path d="M7 9h2l2 8h8l2-6H10.2" fill="none" style="stroke:var(--on-accent)" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="20.5" r="1.4" style="fill:var(--on-accent)"/><circle cx="18" cy="20.5" r="1.4" style="fill:var(--on-accent)"/></svg>',
-};
-
-const SITE_LABEL: Record<string, string> = { 'shopee.co.th': 'Shopee', 'aliexpress.com': 'AliExpress', 'homepro.co.th': 'HomePro', 'thaiwatsadu.com': 'Thaiwatsadu' };
-const siteName = (s: string) => SITE_LABEL[s] ?? s;
 const ago = (iso: string) => {
   const d = (Date.now() - Date.parse(iso)) / 86400000;
-  return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)} days ago` : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)} days ago` : day(iso);
 };
 
 type View = 'list' | 'gallery';
@@ -51,7 +39,7 @@ type View = 'list' | 'gallery';
 const VIEW_KEY = 'opencart-view';
 
 export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
-  let items: Item[] = [];
+  let items: Item[] = [], loaded = false;
   const f: Filters = emptyFilters();
   const selected = new Set<string>();
   let expanded: string | null = null;
@@ -93,16 +81,20 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
   // Kept across renders: the list is rebuilt on every database change, and typed text must survive that.
   const drafts = new Map<string, { el: HTMLElement; dirty: () => boolean }>();
   const tagIn = picker({ kind: 'tags', multi: true, create: true, label: 'Tag for selected', testid: 'bulk-tag', placeholder: 'tag', options: () => facets(items).tags });
-  const flash = (msg: string) => { notice.textContent = msg; setTimeout(() => { if (notice.textContent === msg) notice.textContent = ''; }, 4000); };
+  /** A short answer to a click, over the page, so the lines do not jump. A result that has to be read stays in the page instead (Import). */
+  const flash = (msg: string) => { notice.classList.add('toast'); notice.textContent = msg; setTimeout(() => { if (notice.textContent === msg) notice.textContent = ''; }, 4000); };
+  const tell = (msg: string) => { notice.classList.remove('toast'); notice.textContent = msg; };
 
   // ---- static chrome
-  const search = h('input', { type: 'search', placeholder: 'Search name, variant, notes, link', 'aria-label': 'Search', 'data-testid': 'search', oninput: (e: Event) => { f.q = (e.target as HTMLInputElement).value; render(); } });
-  const siteSel = h('select', { 'aria-label': 'Shop', 'data-testid': 'filter-site', onchange: (e: Event) => { f.site = (e.target as HTMLSelectElement).value; render(); } });
+  const search = h('input', { type: 'search', placeholder: 'Search', title: 'Name, variant, notes, link, tag or project', 'aria-label': 'Search', class: 'field', 'data-testid': 'search', oninput: (e: Event) => { f.q = (e.target as HTMLInputElement).value; render(); } });
+  const siteSel = h('select', { class: 'field', 'aria-label': 'Shop', 'data-testid': 'filter-site', onchange: (e: Event) => { f.site = (e.target as HTMLSelectElement).value; render(); } });
   // Filters choose among the names in use, with no "Create".
   const filterPick = (key: 'tag' | 'project') => picker({ kind: key === 'tag' ? 'tags' : 'projects', multi: false, create: false, label: key === 'tag' ? 'Tag' : 'Project', testid: 'filter-' + key,
     placeholder: key === 'tag' ? 'All tags' : 'All projects', options: () => facets(items)[key === 'tag' ? 'tags' : 'projects'], onChange: (v) => { f[key] = v[0] ?? ''; render(); } });
   const tagSel = filterPick('tag'), projSel = filterPick('project');
-  const countsBox = h('div', { class: 'counts', role: 'radiogroup', 'aria-label': 'Status' });
+  const tabs = (['all', ...STATUSES] as StatusFilter[]).map((s) => ({ s, n: h('b', {}, '') })).map(({ s, n }) => ({ s, n,
+    el: h('button', { class: 'tab', role: 'radio', 'data-testid': 'count-' + s, onclick: () => { f.status = s; render(); } }, STATUS_LABEL[s] + ' ', n) }));
+  const countsBox = h('div', { class: 'tabs', role: 'radiogroup', 'aria-label': 'Status' }, ...tabs.map((t) => t.el));
   const finding = h('p', { class: 'finding', 'data-testid': 'finding' });
   const openBtn = h('button', { class: 'btn primary', 'data-testid': 'open-selected', onclick: () => {
     const ids = [...selected];
@@ -110,7 +102,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     const n = items.filter((i) => selected.has(i.id) && hasLink(i)).length;
     flash(`Opening ${n} tab${n === 1 ? '' : 's'} with the saved variant and qty shown on each.${n < ids.length ? ` ${ids.length - n} without a link.` : ''}`);
   } });
-  const exportSel = h('select', { class: 'btn secondary', 'aria-label': 'Export', 'data-testid': 'export', onchange: (e: Event) => {
+  const exportSel = h('select', { class: 'btn', 'aria-label': 'Export', 'data-testid': 'export', onchange: (e: Event) => {
     const t = e.target as HTMLSelectElement;
     const rows = selected.size ? items.filter((i) => selected.has(i.id)) : filterItems(items, f);
     const stamp = new Date().toISOString().slice(0, 10);
@@ -127,41 +119,36 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
       const r = await importItems(await file.text());
       if (r.changed.length) send({ type: 'sync', ids: r.changed }).catch(() => {});
       const bad = r.rejected.slice(0, 5).map((x) => `row ${x.row}${x.name ? ` (${x.name})` : ''}, ${x.why}`).join('; ');
-      // Not a flash: this has to be read.
-      notice.textContent = `Import: ${r.added} added, ${r.updated} updated, ${r.unchanged} unchanged, ${r.rejected.length} rejected.${bad ? ` Rejected: ${bad}${r.rejected.length > 5 ? '; and more' : ''}.` : ''}`;
-    } catch (e) { notice.textContent = 'Could not import: ' + ((e as Error).message ?? e); }
+      tell(`Import: ${r.added} added, ${r.updated} updated, ${r.unchanged} unchanged, ${r.rejected.length} rejected.${bad ? ` Rejected: ${bad}${r.rejected.length > 5 ? '; and more' : ''}.` : ''}`);
+    } catch (e) { tell('Could not import: ' + ((e as Error).message ?? e)); }
   } });
-  const importBtn = h('button', { class: 'btn secondary', 'data-testid': 'import', title: 'Add the items of a JSON export', onclick: () => importFile.click() }, 'Import');
+  const importBtn = h('button', { class: 'btn', 'data-testid': 'import', title: 'Add the items of a JSON export', onclick: () => importFile.click() }, 'Import');
   const bulk = h('div', { class: 'bulk', 'data-testid': 'bulk' });
   const list = h('div', { class: 'list', 'data-testid': 'list' });
-  const viewBtn = (v: View, label: string, icon: string) => h('button', { class: 'view-btn', 'aria-label': label, title: label, 'aria-pressed': String(view === v), 'data-testid': 'view-' + v, onclick: () => {
+  const viewBtn = (v: View, label: string, sign: 'list' | 'grid') => h('button', { class: 'view-btn', 'aria-label': label, title: label, 'aria-pressed': String(view === v), 'data-testid': 'view-' + v, onclick: () => {
     view = v;
     localStorage.setItem(VIEW_KEY, v);
     for (const b of viewSwitch.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.testid === 'view-' + v));
     render();
-  } }, svg(icon));
-  const viewSwitch = h('div', { class: 'views', role: 'group', 'aria-label': 'View' }, viewBtn('list', 'List', ICON.list), viewBtn('gallery', 'Gallery', ICON.grid));
+  } }, icon(sign));
+  const viewSwitch = h('div', { class: 'views', role: 'group', 'aria-label': 'View' }, viewBtn('list', 'List', 'list'), viewBtn('gallery', 'Gallery', 'grid'));
   const sync = mountSync({ read: true });
 
-  const rail = h('nav', { class: 'rail', 'aria-label': 'OpenCart' },
-    h('span', { class: 'mark', title: 'OpenCart' }, svg(ICON.mark)),
-    h('a', { href: browser.runtime.getURL('/list.html' as any), class: 'rail-btn active', 'aria-label': 'Shopping list', 'aria-current': 'page', title: 'Shopping list', target: opts.compact ? '_blank' : null }, svg(ICON.list)),
-    !opts.compact && h('button', { class: 'rail-btn', 'aria-label': 'Open in side panel', title: 'Open in side panel', onclick: async () => {
-      const w = await browser.windows.getCurrent();
-      await (browser as any).sidePanel?.open({ windowId: w.id }).catch(() => flash('Open the side panel from the Chrome side panel menu.'));
-    } }, svg(ICON.panel)),
-    h('span', { class: 'rail-gap' }),
-    h('a', { href: browser.runtime.getURL('/options.html' as any), class: 'rail-btn', 'aria-label': 'Settings and sync', title: 'Settings and sync', target: '_blank' }, svg(ICON.gear)),
-  );
-
-  root.replaceChildren(h('div', { class: 'shell' + (opts.compact ? ' compact' : '') }, rail,
-    h('main', { class: 'main' },
-      h('header', { class: 'titlerow' },
-        h('div', {}, h('h1', {}, 'Shopping list'), finding),
-        h('div', { class: 'actions' }, importBtn, importFile, exportSel, openBtn)),
-      sync.el, countsBox,
-      h('div', { class: 'filters' }, search, tagSel.el, projSel.el, siteSel),
-      opts.compact ? bulk : h('div', { class: 'listbar' }, bulk, viewSwitch), notice, list)));
+  const page = (path: string) => browser.runtime.getURL(path as any);
+  const actions = h('nav', { class: 'actions', 'aria-label': 'OpenCart' },
+    opts.compact
+      ? h('a', { href: page('/list.html'), class: 'btn icon', 'aria-label': 'Open the list in a tab', title: 'Open the list in a tab', target: '_blank' }, icon('open'))
+      : h('button', { class: 'btn icon', 'aria-label': 'Open in side panel', title: 'Open in side panel', onclick: async () => {
+        const w = await browser.windows.getCurrent();
+        await (browser as any).sidePanel?.open({ windowId: w.id }).catch(() => flash('Open the side panel from the Chrome side panel menu.'));
+      } }, icon('panel')),
+    importBtn, importFile, exportSel,
+    h('a', { href: page('/options.html'), class: 'btn icon', 'aria-label': 'Settings', title: 'Settings', target: '_blank' }, icon('gear')));
+  const tools = h('div', { class: 'tools' }, h('label', { class: 'search' }, icon('search'), search), h('div', { class: 'filters' }, tagSel.el, projSel.el, siteSel), !opts.compact && viewSwitch, openBtn);
+  const shell = h('div', { class: 'shell' + (opts.compact ? ' compact' : '') },
+    h('header', { class: 'bar' }, h('span', { class: 'brand' }, 'OpenCart'), countsBox, finding, actions),
+    h('main', {}, h('h1', { class: 'vh' }, 'Shopping list'), tools, sync.el, bulk, notice, list));
+  root.replaceChildren(shell);
 
   // ---- dynamic parts
   function fillSelect(s: HTMLSelectElement, all: string, values: string[], current: string, label = (v: string) => v) {
@@ -182,19 +169,20 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
 
     const base = filterExceptStatus(items, f);
     const c = counts(base);
-    countsBox.replaceChildren(...(['all', ...STATUSES] as StatusFilter[]).map((s) =>
-      h('button', { class: 'count' + (f.status === s ? ' on' : ''), role: 'radio', 'aria-checked': String(f.status === s), 'data-testid': 'count-' + s,
-        onclick: () => { f.status = s; render(); } },
-        h('span', { class: 'count-label' }, STATUS_LABEL[s]), h('span', { class: 'count-value' }, String(c[s])))));
+    for (const t of tabs) {
+      t.n.textContent = String(c[t.s]);
+      t.el.classList.toggle('on', f.status === t.s);
+      t.el.setAttribute('aria-checked', String(f.status === t.s));
+    }
 
     const cart = items.filter((i) => i.status === 'in-cart');
-    const cheaper = items.filter((i) => i.status !== 'bought' && i.status !== 'dropped' && (priceChange(i)?.diff ?? 0) < 0);
+    const cheaper = items.filter((i) => toBuy(i) && (priceChange(i)?.diff ?? 0) < 0);
     const t = Object.entries(totals(cart)).map(([cur, v]) => money(v, cur || null)).join(' + ');
     const noPrice = cart.filter((i) => i.price === null).length;
-    finding.textContent = items.length
-      ? [cheaper.length ? `${cheaper.length} item${cheaper.length === 1 ? ' is' : 's are'} cheaper than when you saved ${cheaper.length === 1 ? 'it' : 'them'}` : 'No price drops since you saved',
-         cart.length ? [`${cart.length} in cart`, t, noPrice ? `${noPrice} without a price` : ''].filter(Boolean).join(', ') : null].filter(Boolean).join(' · ')
-      : '';
+    // The cart has no number of its own here: it is on the tab.
+    finding.replaceChildren(...(cart.length ? [h('span', {}, 'In cart ', h('b', {}, [t, noPrice ? `${noPrice} without a price` : ''].filter(Boolean).join(', ')))] : []),
+      ...(cheaper.length ? [h('span', {}, `${cheaper.length} cheaper than when you saved`)] : []));
+    shell.classList.toggle('bare', !items.length);
 
     const rows = filterItems(items, f);
     // Bulk actions only ever touch rows the user can see: drop selections hidden by a filter.
@@ -227,65 +215,45 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     if (!selected.size) {
       confirmDelete = false;
       tagIn.clear();
-      swap(bulk, h('label', { class: 'selall' }, all, h('span', {}, `${rows.length} shown`)));
+      swap(bulk, h('label', { class: 'selall' }, all, `${rows.length} shown`));
       return;
     }
     const ids = [...selected];
     bulkIds = ids;
     tagIn.refresh();
-    const status = h('select', { 'aria-label': 'Set status of selected', 'data-testid': 'bulk-status', onchange: async (e: Event) => {
+    const status = h('select', { class: 'btn secondary', 'aria-label': 'Set status of selected', 'data-testid': 'bulk-status', onchange: async (e: Event) => {
       const v = (e.target as HTMLSelectElement).value as Status;
       if (!v) return;
       const n = await update(ids, (it) => ({ ...it, status: v }));
       if (n !== null) flash(`Marked ${n} as ${STATUS_LABEL[v].toLowerCase()}.`);
     } }, h('option', { value: '' }, 'Set status'), ...STATUSES.map((s) => h('option', { value: s }, STATUS_LABEL[s])));
+    const clear = h('button', { class: 'btn ghost', onclick: () => { selected.clear(); render(); } }, 'Clear');
     const del = confirmDelete
-      ? h('span', { class: 'confirm', role: 'alert' }, `Delete ${ids.length} item${ids.length === 1 ? '' : 's'}? ${sync.connected() ? 'They go to the trash in Notion and disappear from everyone\'s list.' : 'This cannot be undone.'}`,
+      ? h('div', { class: 'confirm', role: 'alert' }, h('p', {}, h('b', {}, `Delete ${ids.length} item${ids.length === 1 ? '' : 's'}? `), sync.connected() ? 'They go to the trash in Notion and disappear from everyone\'s list.' : 'This cannot be undone.'),
           h('button', { class: 'btn danger', 'data-testid': 'confirm-delete', onclick: async () => {
             try { await removeItems(ids); } catch (e) { flash('Could not delete: ' + e); return; }
             selected.clear(); confirmDelete = false; flash(`Deleted ${ids.length}.`);
           } }, 'Delete'),
           h('button', { class: 'btn secondary', onclick: () => { confirmDelete = false; render(); } }, 'Cancel'))
-      : h('button', { class: 'btn ghost', 'data-testid': 'delete', onclick: () => { confirmDelete = true; render(); } }, 'Delete');
+      : h('button', { class: 'btn ghost erase', 'data-testid': 'delete', onclick: () => { confirmDelete = true; render(); } }, 'Delete');
     swap(bulk,
       h('label', { class: 'selall' }, all, h('span', { 'data-testid': 'selected-count' }, `${ids.length} selected`)),
       tagGroup,
-      status, del,
-      h('button', { class: 'btn ghost', onclick: () => { selected.clear(); render(); } }, 'Clear'));
-  }
-
-  function historyCell(it: Item) {
-    const points = historyPoints(it), prices = pricePoints(it);
-    if (!points.length) return h('span', { class: 'spark-none' }, '–');
-    const lo = Math.min(...prices), hi = Math.max(...prices);
-    // Set as text: the label contains the currency string, which comes from the shop page.
-    const cell = h('button', { class: 'hist', 'data-testid': 'history', 'aria-label': `Price history of ${it.name}: ${points.length} point${points.length === 1 ? '' : 's'}${prices.length > 1 ? `, low ${money(lo, it.currency)}, high ${money(hi, it.currency)}` : ''}` },
-      prices.length < 2 ? h('span', { class: 'spark-none' }, 'since ' + ago(it.createdAt))
-        : svg(`<svg class="spark" viewBox="0 0 72 22" width="72" height="22" aria-hidden="true" data-testid="spark"><polyline points="${sparkPoints(prices, 72, 22)}" fill="none" stroke="var(--chart-3)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`) as unknown as Node);
-    tip.bind(cell, it);
-    return cell;
+      // Not beside the question: the second click of a double click on Delete would land on it.
+      status, del, ...(confirmDelete ? [] : [clear]));
   }
 
   function picture(it: Item) {
-    const none = () => h('span', { class: 'noimg' }, svg(ICON.noimg));
+    const none = () => h('span', { class: 'noimg' }, icon('noimg'));
     if (!it.images[0]) return none();
     const img = h('img', { alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: it.images[0], onerror: () => img.replaceWith(none()) });
     return img;
   }
 
-  function priceCell(it: Item) {
-    const ch = priceChange(it);
-    return h('div', { class: 'price' },
-      h('span', { class: 'money' }, money(it.price, it.currency)),
-      ch ? h('span', { class: 'delta ' + (ch.diff < 0 ? 'down' : 'up'), title: `Saved at ${money(ch.from, it.currency)}` },
-        (ch.diff < 0 ? '▼ ' : '▲ ') + money(Math.abs(ch.diff), it.currency) + ' since saved') : null,
-      it.originalPrice && it.price !== null && it.originalPrice > it.price ? h('span', { class: 'was' }, 'was ' + money(it.originalPrice, it.currency)) : null);
-  }
-
   function statusSelect(it: Item) {
-    return h('select', { class: 'status s-' + it.status, 'aria-label': 'Status of ' + it.name, 'data-testid': 'row-status',
+    return h('span', { class: 'st s-' + it.status }, icon(it.status), h('select', { class: 'status', 'aria-label': 'Status of ' + it.name, 'data-testid': 'row-status',
       onchange: async (e: Event) => { const v = (e.target as HTMLSelectElement).value as Status; await update([it.id], (x) => ({ ...x, status: v })); } },
-      ...STATUSES.map((s) => h('option', { value: s, selected: s === it.status }, STATUS_LABEL[s])));
+      ...STATUSES.map((s) => h('option', { value: s, selected: s === it.status }, STATUS_LABEL[s]))));
   }
 
   function editor(it: Item) {
@@ -293,14 +261,14 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     if (open && (open.dirty() || open.el.contains(document.activeElement))) return open.el;
     const tags = picker({ kind: 'tags', multi: true, create: true, label: 'Tags', caption: 'Tags', testid: 'edit-tags', placeholder: 'add a tag', value: it.tags, options: () => facets(items).tags });
     const project = picker({ kind: 'projects', multi: false, create: true, label: 'Project', caption: 'Project', testid: 'edit-project', placeholder: 'no project', value: it.project ? [it.project] : [], options: () => facets(items).projects });
-    const notes = h('textarea', { rows: 2, 'aria-label': 'Notes', 'data-testid': 'edit-notes' }, it.notes);
-    const qty = h('input', { type: 'number', min: 1, required: true, value: it.qty, 'aria-label': 'Quantity', 'data-testid': 'edit-qty' });
+    const notes = h('textarea', { class: 'field', rows: 2, 'aria-label': 'Notes', 'data-testid': 'edit-notes' }, it.notes);
+    const qty = h('input', { class: 'field', type: 'number', min: 1, required: true, value: it.qty, 'aria-label': 'Quantity', 'data-testid': 'edit-qty' });
     // What each field holds now, as text. A tag or project typed and not yet confirmed counts.
     const read = { tags: () => tags.get().join('\n'), project: () => project.get().join(''), notes: () => notes.value, qty: () => qty.value };
     const before = { tags: read.tags(), project: read.project(), notes: read.notes(), qty: read.qty() };
     const changed = (k: keyof typeof read) => read[k]() !== before[k];
     const el = h('div', { class: 'editor', role: 'group', 'aria-label': 'Edit ' + it.name, 'data-testid': 'editor' },
-      tags.el, project.el, h('label', { class: 'qty' }, h('span', {}, 'Qty'), qty),
+      tags.el, project.el, h('label', { class: 'qty' }, h('span', {}, 'Quantity'), qty),
       h('label', { class: 'wide' }, h('span', {}, 'Notes'), notes),
       h('div', { class: 'editor-actions' },
         h('button', { class: 'btn primary', 'data-testid': 'edit-save', onclick: async () => {
@@ -317,7 +285,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
           drafts.delete(it.id);
           expanded = null; flash(n ? 'Saved.' : 'Not saved: this item was deleted.'); render();
         } }, 'Save'),
-        h('button', { class: 'btn secondary', onclick: () => { drafts.delete(it.id); expanded = null; render(); } }, 'Cancel'),
+        h('button', { class: 'btn ghost', onclick: () => { drafts.delete(it.id); expanded = null; render(); } }, 'Cancel'),
         h('span', { class: 'meta' }, `Saved ${ago(it.createdAt)} from the ${it.capturedFrom} page · ${it.adapterVersion ?? 'manual'}`)));
     drafts.set(it.id, { el, dirty: () => (Object.keys(read) as (keyof typeof read)[]).some(changed) });
     return el;
@@ -326,37 +294,51 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
   // What a line and a card have in common.
   const check = (it: Item) => h('input', { type: 'checkbox', checked: selected.has(it.id), 'aria-label': 'Select ' + it.name, 'data-testid': 'row-check', onchange: (e: Event) => { (e.target as HTMLInputElement).checked ? selected.add(it.id) : selected.delete(it.id); render(); } });
   const nameAndSub = (it: Item) => [
-    h('button', { class: 'name', title: view === 'gallery' ? it.name : null, 'data-testid': 'row-name', 'aria-expanded': String(expanded === it.id), onclick: () => { expanded = expanded === it.id ? null : it.id; render(); } }, it.name),
-    h('div', { class: 'sub' }, [variantText(it.variants), siteName(it.site), it.seller && it.seller !== siteName(it.site) ? it.seller : null, it.addedBy && `added by ${it.addedBy}`].filter(Boolean).join(' · '))];
+    h('button', { class: 'name', title: it.name, 'data-testid': 'row-name', 'aria-expanded': String(expanded === it.id), onclick: () => { expanded = expanded === it.id ? null : it.id; render(); } }, it.name),
+    h('div', { class: 'sub' }, [variantText(it.variants), siteName(it.site), it.seller && it.seller !== siteName(it.site) ? it.seller : null,
+      it.originalPrice && it.price !== null && it.originalPrice > it.price ? 'was ' + money(it.originalPrice, it.currency) : null].filter(Boolean).join(' · '))];
   const chips = (it: Item) => h('div', { class: 'tags' }, it.project ? chip('projects', it.project) : null, ...it.tags.map((t) => chip('tags', t)));
-  const shopLink = (it: Item) => !hasLink(it) ? h('span', {}) : h('a', { class: 'open', href: it.url, target: '_blank', rel: 'noreferrer', 'data-testid': 'row-open', 'aria-label': 'Open ' + it.name + ' in the shop', title: 'Open in the shop' }, svg(ICON.ext));
+  const by = (it: Item) => h('span', { class: 'by', title: it.addedBy ? 'added by ' + it.addedBy : null }, ...(it.addedBy ? [h('small', {}, 'added by '), it.addedBy] : []));
+  const qty = (it: Item) => h('span', { class: 'num' }, '×' + it.qty);
+  const label = (it: Item) => priceLabel(it, (cell) => tip.bind(cell, it));
+  /** The page opens as with any link, but through the worker, which then shows the card with the saved variant and quantity on it. */
+  const openShop = (it: Item) => async (e: MouseEvent) => {
+    if (e.altKey || e.button > 1) return; // saving the link, and the menu, stay Chrome's
+    e.preventDefault();
+    const tab = e.button === 1 || e.ctrlKey || e.metaKey;
+    const how = tab ? (e.shiftKey ? 'front' : 'behind') : e.shiftKey ? 'window' : 'front';
+    const r = await send({ type: 'open-items', ids: [it.id], how }).catch((error) => ({ error }));
+    if (r?.error) browser.tabs.create({ url: it.url, active: how !== 'behind' }).catch((x) => flash('Could not open: ' + x)); // better without the card than not at all
+  };
+  const shopLink = (it: Item) => !hasLink(it) ? h('span', {}) : h('a', { class: 'open', href: it.url, target: '_blank', rel: 'noreferrer', 'data-testid': 'row-open', 'aria-label': 'Open ' + it.name + ' in the shop', title: 'Open in the shop', onclick: openShop(it), onauxclick: openShop(it) }, icon('open'));
+  const state = (it: Item) => ' r-' + it.status + (selected.has(it.id) ? ' sel' : '') + (expanded === it.id ? ' editing' : '');
 
-  const line = (it: Item) => h('div', { class: 'row' + (selected.has(it.id) ? ' sel' : ''), role: 'row', 'data-testid': 'row', 'data-id': it.id },
-    check(it), h('div', { class: 'product' }, picture(it), h('div', {}, ...nameAndSub(it))), chips(it),
-    h('span', { class: 'r num' }, '×' + it.qty), priceCell(it), historyCell(it), statusSelect(it), shopLink(it));
-  const card = (it: Item) => h('div', { class: 'card' + (selected.has(it.id) ? ' sel' : '') + (expanded === it.id ? ' editing' : ''), role: 'group', 'aria-label': it.name, 'data-testid': 'row', 'data-id': it.id },
+  const line = (it: Item) => h('div', { class: 'row' + state(it), role: 'group', 'aria-label': it.name, 'data-testid': 'row', 'data-id': it.id },
+    check(it), label(it), h('div', { class: 'product' }, h('span', { class: 'pic' }, picture(it)), h('div', { class: 'about' }, ...nameAndSub(it))), chips(it),
+    qty(it), by(it), statusSelect(it), shopLink(it));
+  // The product stands on the shelf, and its price label hangs on the shelf's edge.
+  const card = (it: Item) => h('div', { class: 'card' + state(it), role: 'group', 'aria-label': it.name, 'data-testid': 'row', 'data-id': it.id },
     h('div', { class: 'pic' }, picture(it), h('label', { class: 'tick' }, check(it))),
+    h('div', { class: 'ledge' }, label(it), qty(it)),
     h('div', { class: 'about' }, ...nameAndSub(it)),
-    h('div', { class: 'worth' }, priceCell(it), historyCell(it)),
     chips(it),
-    h('div', { class: 'foot' }, statusSelect(it), h('span', { class: 'num' }, '×' + it.qty), shopLink(it)));
+    it.addedBy ? by(it) : null,
+    h('div', { class: 'foot' }, statusSelect(it), shopLink(it)));
 
   function renderList(rows: Item[]) {
     list.classList.remove('gallery'); // the messages below are not cards
     if (!items.length) {
-      list.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'Nothing saved yet. Open a product or cart page in any shop and click the OpenCart button in the toolbar.')));
+      list.replaceChildren(...(loaded ? [h('div', { class: 'empty' }, h('div', { class: 'blank' }), h('h2', {}, 'Nothing saved yet'), h('p', {}, 'Open a product or a cart in any shop. Then click the OpenCart button next to Chrome\'s address bar.'))] : []));
       return;
     }
     if (!rows.length) {
-      list.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'No items match these filters.'), h('button', { class: 'btn secondary', onclick: () => { Object.assign(f, emptyFilters()); search.value = ''; render(); } }, 'Clear filters')));
+      list.replaceChildren(h('div', { class: 'empty' }, h('div', { class: 'blank' }), h('h2', {}, 'No items match these filters.'), h('button', { class: 'btn secondary', onclick: () => { Object.assign(f, emptyFilters()); search.value = ''; render(); } }, 'Clear filters')));
       return;
     }
     const gallery = view === 'gallery';
-    const head = h('div', { class: 'row head', role: 'row' },
-      h('span', {}), h('span', {}, 'Product'), h('span', {}, 'Tags'), h('span', { class: 'r' }, 'Qty'), h('span', { class: 'r' }, 'Price'), h('span', {}, 'History'), h('span', {}, 'Status'), h('span', {}));
     const focus = document.activeElement as HTMLElement | null, at = focus?.closest<HTMLElement>('[data-id]')?.dataset.id;
     list.classList.toggle('gallery', gallery);
-    swap(list, ...(gallery ? [] : [head]), ...rows.flatMap((it) => {
+    swap(list, ...rows.flatMap((it) => {
       const as = JSON.stringify([view, it, selected.has(it.id), expanded === it.id]), old = shown.get(it.id);
       const row = old?.as === as ? old.el : gallery ? card(it) : line(it);
       shown.set(it.id, { as, el: row });
@@ -366,6 +348,6 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     if (at && !focus!.isConnected) shown.get(at)?.el.querySelector<HTMLElement>(`[data-testid="${focus!.dataset.testid}"]`)?.focus({ preventScroll: true });
   }
 
-  liveQuery(() => db.items.toArray()).subscribe({ next: (v) => { items = v; render(); }, error: (e) => flash('Could not read the list: ' + e) });
+  liveQuery(() => db.items.toArray()).subscribe({ next: (v) => { items = v; loaded = true; render(); }, error: (e) => flash('Could not read the list: ' + e) });
   render();
 }

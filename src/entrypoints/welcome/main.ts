@@ -1,6 +1,5 @@
-import '@fontsource-variable/geist';
-import '@/ui/app.css';
-import '../options/style.css';
+import '@/ui/base.css';
+import '@/ui/forms.css';
 import './style.css';
 import { getYourName } from '@/lib/db';
 import { explain, getConfig, NotionError, type Target } from '@/sinks/notion';
@@ -25,6 +24,7 @@ async function draw() {
   const skipped = !!(await browser.storage.local.get(SKIPPED))[SKIPPED];
   const done = [!!name, shared || skipped, false], now = done.indexOf(false) + 1;
   done.forEach((d, i) => { $('step-' + (i + 1)).dataset.state = i + 1 === now || i + 1 === again ? 'now' : d ? 'done' : 'later'; });
+  playDemo(now === 3 && !again);
   $('name-done').textContent = name;
   $('list-done').textContent = shared ? `Sharing the list "${c!.databaseName}".` : 'Only on this computer for now. You can share it later.';
   $('change-list').hidden = shared;
@@ -33,11 +33,24 @@ async function draw() {
   if (!shared) $('sync-msg').textContent = '';
   if (c?.token && !shared && !way()) { ways[0]!.checked = true; drawWay(); }
 }
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** The demo runs by itself while its step is open. Not for someone who asked for less motion: they see a still and can press play. */
+let demoOpen = false;
+function playDemo(on: boolean) {
+  if (on === demoOpen) return; // drawn again: someone who paused it keeps it paused
+  demoOpen = on;
+  const demo = $<HTMLVideoElement>('demo');
+  if (!on || calm.matches) demo.pause();
+  else demo.play().catch(() => {}); // the still stays
+}
+calm.addEventListener('change', () => { if (calm.matches) $<HTMLVideoElement>('demo').pause(); });
 /** After an answer: the next step opens, and a keyboard or screen reader goes on there. */
 async function next() {
   again = 0;
   await draw();
-  document.querySelector<HTMLElement>('[data-state=now] h2')?.focus();
+  const now = document.querySelector<HTMLElement>('[data-state=now]');
+  // Someone quick may already be there: the stored name opens the step before this runs.
+  if (now && !now.contains(document.activeElement)) now.querySelector('h2')!.focus();
 }
 async function reopen(step: number, field: HTMLElement) {
   again = step;
@@ -99,6 +112,7 @@ function showFound() {
   } else {
     const all = found, select = document.createElement('select'), line = document.createElement('div'), label = document.createElement('label');
     select.id = 'db';
+    select.className = 'field';
     select.dataset.testid = 'db';
     select.append(new Option('Choose…', ''), ...all.map((t) => new Option(t.title, t.id)));
     label.htmlFor = 'db';

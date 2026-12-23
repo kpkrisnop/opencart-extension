@@ -1,5 +1,5 @@
-import '@fontsource-variable/geist';
-import '@/ui/app.css';
+import '@/ui/base.css';
+import '@/ui/forms.css';
 import './style.css';
 import { adoptDatabase, createDatabase, explain, getConfig, type Target } from '@/sinks/notion';
 import { act as run, connector, syncAll, type Found } from '@/ui/connect';

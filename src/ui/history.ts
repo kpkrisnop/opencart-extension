@@ -1,5 +1,6 @@
 import type { Item } from '../lib/schema';
-import { historyPoints, money } from './logic';
+import { price } from './label';
+import { historyPoints, toBuy } from './logic';
 
 /** The price points of one line, beside its history cell. One box for the page, outside the list, so nothing cuts it off. */
 export function historyTip(find: (id: string) => { cell: HTMLElement | null; item: Item } | null) {
@@ -17,21 +18,24 @@ export function historyTip(find: (id: string) => { cell: HTMLElement | null; ite
   let opening = 0, closing = 0;
 
   const text = (cls: string, s: string) => { const x = document.createElement('span'); x.className = cls; x.textContent = s; return x; };
-  /** Names and currencies come from pages and Notion: only ever set as text. */
+  /** Names and currencies come from pages and Notion: only ever set as text. Yellow marks the lowest price, and only while the item is still to buy. */
   function fill(it: Item) {
     const points = historyPoints(it), days = points.map((p) => new Date(p.at).toDateString()), named = points.some((p) => p.by);
     const ul = document.createElement('ul');
     ul.append(...points.map((p, i) => {
-      const li = document.createElement('li');
+      const li = document.createElement('li'), cost = price(p.price, p.currency, 8);
+      cost.classList.add('tip-price');
+      if (p.lowest) li.className = 'lowest';
       const sameDay = days.indexOf(days[i]!) !== days.lastIndexOf(days[i]!);
       li.append(
         text('tip-date', new Date(p.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(sameDay && { hour: '2-digit', minute: '2-digit' }) })),
-        text('tip-price', money(p.price, p.currency)),
+        cost,
         text('tip-by' + (p.by ? '' : ' none'), p.by || (named ? 'unknown' : '')),
         text(p.lowest ? 'tip-low' : '', p.lowest ? 'lowest' : ''));
       return li;
     }));
-    el.replaceChildren(text('tip-title', 'Price history'), ul);
+    el.classList.toggle('buy', toBuy(it));
+    el.replaceChildren(text('vh', 'Price history'), ul);
   }
 
   /** Above the cell where there is room, else below, and never over a menu, a tick box or a shop link if that can be helped. */

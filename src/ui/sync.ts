@@ -35,7 +35,7 @@ export function mountSync({ read }: { read: boolean }) {
   const state = el('span', { 'data-testid': 'sync-state' });
   const button = el('button', { type: 'button', class: 'btn ghost', 'data-testid': 'sync-refresh' });
   button.textContent = 'Refresh';
-  const error = el('p', { class: 'sync-error', role: 'alert', 'data-testid': 'sync-error' });
+  const error = el('p', { class: 'note bad', role: 'alert', 'data-testid': 'sync-error' });
   const box = el('div', { class: 'sync', 'data-testid': 'sync' }, el('div', { class: 'sync-line' }, state, button), error);
   box.hidden = true;
 
