@@ -32,7 +32,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rail-btn.active { color: var(--text); background: var(--raised); }
 .rail-gap { flex: 1; }
 
-.main { padding: var(--pad) 32px 48px; max-width: 1280px; width: 100%; margin: 0 auto; display: grid; gap: var(--gap); align-content: start; }
+.main { padding: var(--pad) 32px 48px; max-width: 1280px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-content: start; }
 .titlerow { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 4px; }
 h1 { font-size: var(--fs-title); font-weight: 600; letter-spacing: -0.01em; margin: 0; line-height: 1.2; }
 .finding { margin: 4px 0 0; color: var(--muted); min-height: 1.45em; }
@@ -61,11 +61,11 @@ select.btn { appearance: none; padding-right: 30px; background: var(--raised) ur
   height: var(--control-height); padding: 0 10px; border-radius: var(--radius-control); border: 1px solid var(--control); background: var(--surface); min-width: 0; }
 .editor textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .editor { align-items: start; }
-.bulk .pk { width: 220px; }
+.bulk .pk { width: 220px; max-width: 100%; }
 .bulk .pk-box { min-height: var(--control-height); }
 
 .bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: var(--control-height); }
-.bulk .group { display: flex; gap: 6px; align-items: center; }
+.bulk .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .bulk input[type=text] { width: 130px; }
 .selall { display: flex; gap: 8px; align-items: center; color: var(--muted); padding-left: 14px; margin-right: 8px; }
 .confirm { display: flex; gap: 8px; align-items: center; padding: 0 4px 0 10px; border-radius: var(--radius-control); background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
@@ -82,6 +82,8 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); m
 .num { color: var(--muted); }
 .product { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: center; min-width: 0; }
 .product img, .noimg { width: 44px; height: 44px; border-radius: 6px; object-fit: contain; background: #fff; border: 1px solid var(--rule); }
+.noimg { display: grid; place-items: center; background: var(--raised); color: var(--muted); }
+.row .noimg svg { width: 20px; height: 20px; }
 .name { all: unset; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; line-height: 1.35; }
 .name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .name:focus-visible { outline: 2px solid var(--chart-3); }
@@ -94,7 +96,10 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); m
 .delta.down { color: var(--positive); }
 .delta.up { color: var(--negative); }
 .was { font-size: var(--fs-small); color: var(--muted); text-decoration: line-through; }
-.spark { display: block; }
+.hist { all: unset; cursor: default; min-height: 24px; display: inline-flex; align-items: center; justify-self: start; border-radius: 4px; }
+.hist:hover { background: var(--raised); }
+.hist:focus-visible { outline: 2px solid var(--chart-3); outline-offset: 2px; }
+.spark { display: block; min-width: 0; }
 .spark-none { font-size: var(--fs-small); color: var(--muted); }
 select.status { height: 30px; font-size: 13px; padding: 0 8px; border-color: transparent; background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
 select.status.s-in-cart { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
@@ -108,12 +113,68 @@ select.status.s-dropped { background: var(--surface); color: var(--muted); borde
 .editor .wide { grid-column: 1 / -1; }
 .editor-actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
 .editor .meta { margin-left: auto; font-size: var(--fs-small); color: var(--muted); }
+.tip { position: fixed; z-index: 50; width: max-content; max-height: 300px; max-width: min(360px, calc(100vw - 16px)); overflow-y: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .2); font-size: 13px; line-height: 1.4; }
+.tip[hidden] { display: none; }
+.tip-title { display: block; margin-bottom: 4px; font-size: var(--fs-small); color: var(--muted); }
+.tip ul { display: grid; grid-template-columns: auto auto minmax(0, auto) auto; gap: 4px 12px; margin: 0; padding: 0; list-style: none; }
+.tip li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: baseline; }
+.tip-date { color: var(--muted); white-space: nowrap; }
+.tip-price { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.tip-by { overflow-wrap: anywhere; }
+.tip-by.none { color: var(--muted); }
+.tip-low { padding: 0 7px; border-radius: 9px; font-size: var(--fs-small); background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+
+.listbar { display: flex; align-items: flex-start; gap: 8px; }
+.listbar .bulk { flex: 1; min-width: 0; }
+.views { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--raised); }
+.view-btn { display: grid; place-items: center; width: 36px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.view-btn:hover { color: var(--text); }
+.view-btn[aria-pressed=true] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--control); }
+
+/* Dense: the cards after an open editor fill the line above it, so no gap is left beside the edited card. */
+.list.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); grid-auto-flow: dense; gap: 12px; background: none; border: 0; border-radius: 0; overflow: visible; }
+.card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.card.sel, .card.editing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.card > :not(.pic) { margin: 0 12px; }
+.pic { position: relative; aspect-ratio: 1; margin-bottom: 2px; border-radius: 7px 7px 0 0; overflow: hidden; background: #fff; }
+.pic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pic .noimg { width: 100%; height: 100%; border: 0; border-radius: 0; }
+.tick { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--border); cursor: pointer; }
+.about { min-width: 0; }
+/* Two lines less 2px: the marks above Thai letters of a third line would show under the second. */
+.card .name, .card .sub { overflow-wrap: anywhere; line-height: 1.5; max-height: calc(3em - 2px); }
+.worth { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 8px; }
+.card .price { justify-items: start; }
+.card .money { font-size: 16px; }
+.worth > .spark-none { display: none; }
+.foot { display: flex; align-items: center; gap: 8px; margin-top: auto !important; }
+.foot select.status { min-width: 0; }
+.foot .open { margin-left: auto; }
+.gallery .editor { grid-column: 1 / -1; padding: 14px; border: 1px solid var(--accent); border-radius: var(--radius-card); background: var(--surface); }
+
 .empty { padding: 48px 24px; display: grid; justify-items: start; gap: 12px; }
 .empty p { margin: 0; font-size: 15px; max-width: 52ch; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .row { animation: rise .24s ease-out both; }
+  .row, .card { animation: rise .24s ease-out both; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+}
+
+/* Too narrow for all columns: the tags go under the name. */
+@media (min-width: 761px) and (max-width: 1080px) {
+  .main { padding-left: 20px; padding-right: 20px; }
+  .row { grid-template-columns: 24px minmax(0, 1fr) 36px 140px 76px 104px 32px; grid-template-areas: "c p q pr h st o" "c t q pr h st o"; gap: 6px 10px; }
+  .row.head { grid-template-areas: none; }
+  .row.head > :nth-child(3) { display: none; }
+  .row > input { grid-area: c; }
+  .row .product { grid-area: p; }
+  .row .tags { grid-area: t; padding-left: 56px; }
+  .row .tags:empty { display: none; }
+  .row .num { grid-area: q; }
+  .row .price { grid-area: pr; }
+  .row > :is(.hist, .spark-none) { grid-area: h; }
+  .row select.status { grid-area: st; }
+  .row .open { grid-area: o; }
 }
 
 /* Narrow: side panel (~360px) and phones. Rows become two-line list items; the rail becomes a top bar. */
@@ -134,15 +195,22 @@ select.status.s-dropped { background: var(--surface); color: var(--muted); borde
   .filters { grid-template-columns: 1fr 1fr 1fr; }
   .filters input[type=search] { grid-column: 1 / -1; }
   .row.head { display: none; }
-  .row { grid-template-columns: 24px 1fr auto auto; grid-template-areas: "c p p p" "c t pr pr" "c st q o"; gap: 6px 10px; padding: 12px; }
+  .row { grid-template-columns: 24px minmax(80px, 1fr) minmax(0, auto) auto auto; grid-template-areas: "c p p p p" "c t pr pr pr" "c st h q o"; gap: 6px; padding: 12px; }
   .row > input { grid-area: c; align-self: start; margin-top: 14px; }
   .row .product { grid-area: p; }
   .row .tags { grid-area: t; }
   .row .price { grid-area: pr; }
   .row .num { grid-area: q; align-self: center; }
-  .row .spark, .row .spark-none { display: none; }
-  .row select.status { grid-area: st; justify-self: start; }
+  .row > .spark-none { display: none; }
+  .row .hist { grid-area: h; justify-self: end; max-width: 100%; overflow: hidden; }
+  .row .hist .spark-none { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row select.status { grid-area: st; justify-self: start; max-width: 100%; padding: 0 2px 0 6px; }
   .row .open { grid-area: o; justify-self: end; }
   .editor { grid-template-columns: 1fr 1fr; padding: 12px; }
   .actions .btn { padding: 0 10px; }
+  .list.gallery { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+  .card > :not(.pic) { margin: 0 10px; }
+  .foot { gap: 6px; }
+  .foot select.status { padding: 0 2px 0 6px; }
+  .foot .open { width: 26px; }
 }

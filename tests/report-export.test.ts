@@ -26,5 +26,8 @@ describe('export', () => {
     expect(csv.split('\r\n')[0]).toMatch(/^\ufeffid,site,name/);
     expect(csv).toContain('"A, ""quoted""\nname"');
     expect(csv).toContain('a; b');
+    const named = toCSV([{ ...item, priceBy: '=Som' }]).split('\r\n');
+    expect(named[0]).toMatch(/,priceBy$/);
+    expect(named.at(-1)).toMatch(/,'=Som$/);
   });
 });

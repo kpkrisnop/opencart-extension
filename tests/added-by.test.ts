@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { db, saveItems } from '../src/lib/db';
 import { emptyExtracted } from '../src/lib/extracted';
+import { toJSON } from '../src/lib/export';
 import { importItems } from '../src/lib/import';
 import { toItem } from '../src/lib/merge';
 import type { SyncState } from '../src/sinks/sync';
@@ -26,6 +27,15 @@ it('a line keeps the name of who saved it first, and a line without a name stays
   await db.items.clear();
   expect(await importItems(JSON.stringify([it, { ...it, id: 'x', addedBy: 'Som' }]))).toMatchObject({ added: 2, rejected: [] });
   expect(await db.items.get('x')).toMatchObject({ addedBy: 'Som' });
+});
+
+it('export and import keep who saw which price; a file without names is still read', async () => {
+  const it = toItem({ ...emptyExtracted(), name: 'Pipe', productId: '1', qty: 1, price: 90 }, { site: 's', capturedFrom: 'item', adapterVersion: null, addedBy: 'Som' });
+  const { priceBy, ...old } = { ...it, id: 'old', priceHistory: [{ price: 90, at: it.capturedAt }] };
+  expect(await importItems(toJSON([it, old]))).toMatchObject({ added: 2, rejected: [] });
+  expect(await db.items.get(it.id)).toEqual(it);
+  expect(await db.items.get(it.id)).toMatchObject({ priceBy: 'Som', priceHistory: [{ price: 90, by: 'Som' }] });
+  expect(await db.items.get('old')).toEqual(old);
 });
 
 it('the list shows who added a line, the state of the sync and its errors, and a delete records the row to trash', async () => {

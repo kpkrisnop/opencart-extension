@@ -25,6 +25,8 @@ button:disabled { opacity: .5; cursor: default; }
 /* Save stays in reach however long the form is. */
 .actions { display: flex; gap: 8px; position: sticky; bottom: 0; margin: 0 -12px; padding: 10px 12px; background: Canvas; border-top: 1px solid var(--line); }
 main > p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.no-name { display: grid; gap: 10px; justify-items: start; font-size: 14px; }
+.no-name p { margin: 0; }
 /* Your own data (tags, project, notes) sits apart from the fields read off the page. */
 .own { padding-top: 12px; border-top: 1px solid var(--line); }
 .variants { display: grid; gap: 6px; }

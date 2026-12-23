@@ -1,0 +1,10 @@
+.shops { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.shops th { text-align: left; font-weight: 500; vertical-align: top; }
+.shops th, .shops td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.shops thead th { padding-top: 0; font-size: var(--fs-small); color: var(--muted); border-bottom-color: var(--border); }
+.shops th:last-child, .shops td:last-child { padding-right: 0; text-align: right; }
+.shops th[scope=row] { overflow-wrap: anywhere; }
+.shops .problem { display: block; width: fit-content; margin-top: 6px; padding: 4px 8px; border-radius: var(--radius-control); font-weight: 400; font-size: 13px; background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.shops-line { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.shops-line .btn { flex: none; }
+.shops-line .help { margin-top: 0 !important; }

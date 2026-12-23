@@ -1,8 +1,8 @@
 import { COLORS, choiceKey, getNotionColors, setNotionColors, type Color, type NotionColors } from '../lib/choices';
 import { db } from '../lib/db';
 import type { Item } from '../lib/schema';
-import { explain, getConfig, NotionError, notionFetch, type NotionConfig } from './notion';
-import { agree, differs, edited, FIELDS, ITEM_ID, merge, older, PROPERTIES, readPage, toCells, toProperties, typeOf, type Page, type Row } from './rows';
+import { explain, getConfig, NotionError, notionFetch, pause, type NotionConfig } from './notion';
+import { agree, behind, differs, edited, FIELDS, ITEM_ID, LATE_MS, merge, older, PROPERTIES, readPage, toCells, toProperties, typeOf, type Page, type Row, type Sent } from './rows';
 
 // Two-way sync with one Notion database. One pass: check the columns, send deletes, read what changed, send local edits.
 
@@ -20,12 +20,14 @@ export interface SyncState {
   missing: string[];
   /** The latest edit time read. */
   cursor?: string;
-  /** Last start, last look for trashed rows, last success. */
+  /** Last start, start of the last look for trashed rows, last success. */
   tried?: number;
   listed?: number;
   at?: string;
   error?: string;
   failed: { id: string; name: string; error: string }[];
+  /** Names of lines that have more than one row in Notion. */
+  double?: string[];
 }
 export const STATE = 'notionSync:';
 export const getState = async (ds: string): Promise<SyncState> => ({ cols: {}, missing: [], failed: [], ...((await browser.storage.local.get(STATE + ds))[STATE + ds] as object | undefined) });
@@ -49,6 +51,22 @@ function pending(change?: (ids: string[]) => string[]): Promise<string[]> {
   return run;
 }
 
+// ---- Rows being made: from before the request until the row is known here, also over a stopped worker. Only a pass writes this.
+
+export const CREATING = 'notionCreating:';
+const ALARM = 'notion';
+const creatingKey = (ds: string, id: string) => CREATING + ds + ':' + id;
+const creating = async (ds: string, id: string) => (await browser.storage.local.get(creatingKey(ds, id)))[creatingKey(ds, id)] as Sent | undefined;
+/** Without the two long texts: nobody edits them here, and storage is small. */
+async function setCreating(ds: string, id: string, { Description, Specs, ...keys }: Record<string, string>) {
+  await browser.storage.local.set({ [creatingKey(ds, id)]: { at: new Date().toISOString(), keys } satisfies Sent });
+  // Rings once, when the row can be made again, also with every list closed. The next line moves it on.
+  await browser.alarms.create(ALARM, { delayInMinutes: LATE_MS / 60_000 + 0.5 });
+}
+const madeOrGone = (ds: string, id: string) => browser.storage.local.remove(creatingKey(ds, id));
+/** What was sent can still appear. */
+const maybeMade = (s: Sent | undefined) => !!s && Math.abs(Date.now() - Date.parse(s.at)) < LATE_MS;
+
 /** Ids whose current state is not in this database yet, deletes included. */
 export async function waiting(ds: string): Promise<string[]> {
   const [items, rows, deleted] = await Promise.all([db.items.toArray(), db.rows.where('ds').equals(ds).toArray(), db.deleted.where('ds').equals(ds).toArray()]);
@@ -69,7 +87,7 @@ interface Pass {
   /** Trashed by this pass. An answer from before that must not bring them back. */
   gone: Set<string>;
   failed: Map<string, { id: string; name: string; error: string }>;
-  api(method: string, path: string, body?: unknown, retryServerErrors?: boolean): Promise<any>;
+  api(method: string, path: string, body?: unknown): Promise<any>;
 }
 /** Disconnected, or another database chosen: this pass has nothing more to do. */
 class Changed extends Error {}
@@ -110,6 +128,7 @@ async function checkColumns(p: Pass) {
   // The same after its type was changed and changed back: Notion can lose the values. "mine" stays, it shows what was edited here meanwhile.
   const back = ok.filter((c) => wasMissing.includes(c));
   if (replaced.length || back.length) await db.rows.where('ds').equals(p.ds).modify((r: Row) => {
+    for (const c of [...back, ...replaced]) delete r.sent?.keys[c];
     for (const c of back) delete r.seen[c];
     for (const c of replaced) { delete r.seen[c]; delete r.mine[c]; }
   });
@@ -144,8 +163,8 @@ const getPage = async (p: Pass, id: string) => readPage(await p.api('GET', '/pag
 
 /** Store what a row holds now. The item is read inside the transaction, so an edit made while Notion answered is seen. sent: the keys of what was just written to it. */
 async function apply(p: Pass, page: Page, { force = false, sent }: { force?: boolean; sent?: Record<string, string> } = {}) {
-  const queued = await pending();
-  await db.transaction('rw', db.items, db.rows, db.deleted, async () => {
+  const queued = await pending(), made = await creating(p.ds, page.itemId);
+  const stored = await db.transaction('rw', db.items, db.rows, db.deleted, async () => {
     const at: [string, string] = [p.ds, page.itemId];
     const old = await db.rows.get(at);
     if (await db.deleted.get(at)) {
@@ -156,13 +175,17 @@ async function apply(p: Pass, page: Page, { force = false, sent }: { force?: boo
     if (old && old.pageId !== page.id && !force && !older(page, { created: old.created, id: old.pageId })) return;
     if (old && old.pageId === page.id && page.edited < old.edited) return; // an old answer
     const item = await db.items.get(page.itemId);
-    const base = sent ? agree(old ?? { ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} }, page, sent) : old;
+    const fresh: Row = { ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} };
+    // made: our own row, whose answer was lost. What differs from what was sent was changed since, here or there.
+    const base = sent ? agree(old ?? fresh, page, sent) : made ? { ...fresh, sent: made } : old;
     const changedHere = item && (queued.includes(item.id) || item.updatedAt >= p.startedAt);
     const next = merge(item, base, page, p.ds, changedHere ? (item.updatedAt.slice(0, 16) >= page.edited.slice(0, 16) ? 'newer' : 'older') : undefined);
     // Written only when something changed: every write redraws the open lists.
     if (next.item !== item) await db.items.put(next.item);
     if (JSON.stringify(next.row) !== JSON.stringify(old)) await db.rows.put(next.row);
+    return true;
   });
+  if (made && stored) await madeOrGone(p.ds, page.itemId);
 }
 
 async function readChanges(p: Pass) {
@@ -218,7 +241,7 @@ async function removeTrashed(p: Pass, id: string) {
 
 /** A query never returns trashed rows. So list the rows there are, and ask for each one that is missing. */
 async function lookForTrashed(p: Pass) {
-  const listed = new Set<string>();
+  const listed = new Set<string>(), ids = new Set<string>(), double = new Set<string>();
   let all = true;
   for await (const { pages, complete } of query(p, { sorts: [{ timestamp: 'created_time', direction: 'ascending' }] }, '?filter_properties=' + encodeURIComponent(ITEM_ID))) {
     all &&= complete;
@@ -226,6 +249,8 @@ async function lookForTrashed(p: Pass) {
       listed.add(raw.id);
       const { itemId: id, created, edited: at } = readPage(raw, p.title);
       if (!id.trim() || (await db.deleted.get([p.ds, id]))) continue;
+      if (ids.has(id)) double.add(id);
+      ids.add(id);
       const row = await db.rows.get([p.ds, id]);
       // Taken when it is unknown here: restored from the trash, or removed here while Notion was not connected. Its edit time can be old.
       // Or edited later than known here: missed by the read before, because of a slow index or an error.
@@ -233,6 +258,7 @@ async function lookForTrashed(p: Pass) {
       await each(p, id, '', async () => { const page = await getPage(p, raw.id); if (!page.trashed) await apply(p, page); });
     }
   }
+  p.st.double = (await db.items.bulkGet([...double])).filter((it) => !!it).map((it) => it.name);
   // ponytail: above 10,000 rows Notion cuts the list off, and trashed rows are then not noticed.
   if (all) {
     for (const row of await db.rows.where('ds').equals(p.ds).toArray()) {
@@ -244,8 +270,9 @@ async function lookForTrashed(p: Pass) {
       });
     }
   }
-  p.st.listed = Date.now();
 }
+
+const MAX_SENDS = 5;
 
 /** After a refused write: the page, when it is in the trash. Any other reason is thrown again, or the change would be lost in silence. */
 async function trashedAfter(p: Pass, id: string, e: unknown): Promise<Page> {
@@ -256,15 +283,32 @@ async function trashedAfter(p: Pass, id: string, e: unknown): Promise<Page> {
   throw e;
 }
 
+/** Again only after looking: the first request may have been saved, and the row restored since. */
+async function trash(p: Pass, id: string) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await p.api('PATCH', '/pages/' + id, { in_trash: true }); } catch (e) {
+      if (!(e instanceof NotionError)) throw e;
+      if (e.status === 404) return;
+      if (!(e.busy || e.unsure) || attempt >= MAX_SENDS) return trashedAfter(p, id, e);
+      await pause(e, attempt);
+      if ((await getPage(p, id)).trashed) return;
+    }
+  }
+}
+
 async function sendDeletes(p: Pass) {
   for (const { id } of await db.deleted.where('ds').equals(p.ds).toArray()) {
     await each(p, id, 'a deleted item', async () => {
       if (!(await db.items.get(id))) { // else: an import brought it back
         const row = await db.rows.get([p.ds, id]);
-        for (const page of new Set([...(row ? [row.pageId] : []), ...(await find(p, id)).map((x) => x.id)])) {
-          await p.api('PATCH', '/pages/' + page, { in_trash: true }).catch((e) => { if (!(e instanceof NotionError && e.status === 404)) return trashedAfter(p, page, e); });
+        const pages = new Set([...(row ? [row.pageId] : []), ...(await find(p, id)).map((x) => x.id)]);
+        for (const page of pages) {
+          await trash(p, page);
           p.gone.add(page);
         }
+        // Its row may still appear, and would bring the line back: keep the delete until then.
+        if (!pages.size && maybeMade(await creating(p.ds, id))) return;
+        await madeOrGone(p.ds, id);
       }
       await db.transaction('rw', db.rows, db.deleted, async () => {
         await db.rows.delete([p.ds, id]);
@@ -274,51 +318,66 @@ async function sendDeletes(p: Pass) {
   }
 }
 
+/** The caller has just looked for a row and found none. */
 async function create(p: Pass, id: string) {
-  for (let attempt = 1; ; attempt++) {
-    const item = await db.items.get(id);
-    if (!item) return;
-    const { [ITEM_ID]: itemId } = toProperties(item);
-    const { properties, keys } = toCells(item, p.usable, p.title);
-    try {
-      const page = await p.api('POST', '/pages', { parent: { type: 'data_source_id', data_source_id: p.ds }, properties: { [ITEM_ID]: itemId, ...properties } }, false);
-      return await apply(p, readPage(page, p.title), { force: true, sent: keys });
-    } catch (e) {
-      // Unknown outcome (5xx, network): look before creating again, so a retry never makes a second row.
-      if (!(e instanceof NotionError && (e.status >= 500 || e.status === 0)) || attempt >= 3) throw e;
-      await new Promise((r) => setTimeout(r, 1000 * attempt));
-      const found = e.made ? await getPage(p, e.made) : (await find(p, id))[0];
-      if (found) return apply(p, found, { force: true });
-    }
+  // Made before with an unknown outcome: the row can still appear. The line stays queued, and every pass looks for it.
+  if (maybeMade(await creating(p.ds, id))) return;
+  const item = await db.items.get(id);
+  if (!item) return;
+  const { [ITEM_ID]: itemId } = toProperties(item);
+  const { properties, keys } = toCells(item, p.usable, p.title);
+  await setCreating(p.ds, id, keys);
+  try {
+    const page = await p.api('POST', '/pages', { parent: { type: 'data_source_id', data_source_id: p.ds }, properties: { [ITEM_ID]: itemId, ...properties } });
+    await apply(p, readPage(page, p.title), { force: true, sent: keys });
+  } catch (e) {
+    if (!(e instanceof NotionError)) throw e;
+    if (!e.unsure) { await madeOrGone(p.ds, id); throw e; }
+    // Look once, but never create again now: Notion can still be busy with the first one.
+    await pause(e, 2);
+    const found = e.made ? await getPage(p, e.made) : (await find(p, id))[0];
+    if (!found) throw e;
+    await apply(p, found, { force: true });
   }
 }
 
 async function sendItem(p: Pass, id: string) {
   const at: [string, string] = [p.ds, id];
-  const known = await db.rows.get(at);
-  // A row that is gone for good (404) but edited here is wanted: it gets a new row.
-  let page = known && (await getPage(p, known.pageId).catch((e) => { if (e instanceof NotionError && e.status === 404) return undefined; throw e; }));
-  if (page?.trashed) return removeTrashed(p, id);
-  // Its Item ID was changed by hand, or it was moved to another database: no longer the row of this line.
-  if (page && (page.itemId !== id || (page.ds && page.ds !== p.ds))) page = undefined;
-  page ??= (await find(p, id))[0];
-  if (!page) return create(p, id);
-  await apply(p, page, { force: true }); // first what others changed
-  const [item, row] = [await db.items.get(id), await db.rows.get(at)];
-  if (!item || !row) return;
-  const columns = edited(item, row).filter((c) => p.usable.has(c));
-  if (!columns.length) return;
-  const { properties, keys } = toCells(item, columns, p.title);
-  const { id: pageId } = page;
-  const after = await p.api('PATCH', '/pages/' + pageId, { properties }).then((raw) => readPage(raw, p.title), (e) => trashedAfter(p, pageId, e));
-  if (after.trashed) return removeTrashed(p, id);
-  await apply(p, after, { force: true, sent: keys });
+  // Each attempt reads the row again: what others changed meanwhile must not be overwritten.
+  for (let attempt = 1; ; attempt++) {
+    const known = await db.rows.get(at);
+    // A row that is gone for good (404) but edited here is wanted: it gets a new row.
+    let page = known && (await getPage(p, known.pageId).catch((e) => { if (e instanceof NotionError && e.status === 404) return undefined; throw e; }));
+    if (page?.trashed) return removeTrashed(p, id);
+    // Its Item ID was changed by hand, or it was moved to another database: no longer the row of this line.
+    if (page && (page.itemId !== id || (page.ds && page.ds !== p.ds))) page = undefined;
+    page ??= (await find(p, id))[0];
+    if (!page) return create(p, id);
+    await apply(p, page, { force: true }); // first what others changed
+    const [item, row] = [await db.items.get(id), await db.rows.get(at)];
+    if (!item || !row) return;
+    const columns = edited(item, row).filter((c) => p.usable.has(c));
+    if (!columns.length) return;
+    const { properties, keys } = toCells(item, columns, p.title);
+    const { id: pageId } = page;
+    // Stored first: when the answer is lost or the worker stopped, the next read can tell our own change from someone else's.
+    await db.rows.update(at, { sent: { at: new Date().toISOString(), keys: { ...(maybeMade(row.sent) && row.sent!.keys), ...keys } } });
+    let after: Page;
+    try { after = readPage(await p.api('PATCH', '/pages/' + pageId, { properties }), p.title); } catch (e) {
+      if (!(e instanceof NotionError)) throw e;
+      if (!e.unsure && !e.busy) await db.rows.update(at, { sent: row.sent }); // refused: nothing was saved
+      if ((e.busy || e.unsure) && attempt < MAX_SENDS) { await pause(e, attempt); continue; }
+      after = await trashedAfter(p, pageId, e);
+    }
+    if (after.trashed) return removeTrashed(p, id);
+    return apply(p, after, { force: true, sent: keys });
+  }
 }
 
 async function sendEdits(p: Pass) {
   for (const id of (await db.items.toCollection().primaryKeys()) as string[]) {
     const [item, row] = [await db.items.get(id), await db.rows.get([p.ds, id])]; // read now, not at the start: a long run must not send old values
-    if (item && (!row || edited(item, row).some((c) => p.usable.has(c)))) await each(p, id, item.name, () => sendItem(p, id));
+    if (item && (!row || [...edited(item, row), ...behind(item, row)].some((c) => p.usable.has(c)))) await each(p, id, item.name, () => sendItem(p, id));
   }
 }
 
@@ -337,9 +396,14 @@ async function pass(full: boolean): Promise<void> {
   try {
     await checkColumns(p);
     await sendDeletes(p);
+    reading = true;
+    const from = Date.now();
     await readChanges(p);
     await setState(ds, st);
-    if (full || !st.listed || Date.now() - st.listed > LIST_EVERY_MS) await lookForTrashed(p);
+    if (full || !st.listed || Date.now() - st.listed > LIST_EVERY_MS) {
+      await lookForTrashed(p);
+      st.listed = from; // what changed since then can be missing from it
+    }
     await sendEdits(p);
     const left = new Set(await waiting(ds));
     await pending((ids) => ids.filter((id) => left.has(id)));
@@ -360,13 +424,26 @@ export interface SyncRequest {
   ids?: string[];
   /** Also look for rows trashed in Notion. */
   full?: boolean;
-  /** Do nothing when this was done less than so many ms ago, or is being done: two open lists must not double the traffic. */
+  /** Do nothing when this was done less than so many ms ago, or is being done: two open lists must not double the traffic. With full it is put off instead. */
   maxAge?: number;
 }
 export interface SyncReport { synced: number; waiting: number; error?: string }
 
 let running: Promise<void> | undefined, runningFull = false;
 let next: Promise<void> | undefined, nextFull = false;
+/** The running pass has begun to read: it can miss what changes from now on. */
+let reading = false;
+let later: Promise<void> | undefined, askedAt = 0;
+
+/** Someone opened a list just after a look for trashed rows. Without another look, a line deleted since would stay for LIST_EVERY_MS.
+ *  All who ask meanwhile share one. The worker is not stopped before: their messages are still open, and Chrome waits 30 s. */
+function lookLater(ds: string, ms: number) {
+  askedAt = Date.now();
+  return later ??= new Promise((r) => setTimeout(r, ms)).then(async () => {
+    later = undefined;
+    if (((await getState(ds)).listed ?? 0) <= askedAt) await start({ full: true });
+  });
+}
 
 async function start({ ids = [], full = false, maxAge = 0 }: SyncRequest) {
   // Stored before waiting for the running pass, so the ids survive the worker being stopped.
@@ -374,16 +451,17 @@ async function start({ ids = [], full = false, maxAge = 0 }: SyncRequest) {
   if (maxAge) {
     const ds = (await getConfig())?.dataSourceId;
     if (!ds) return;
-    if (running && (runningFull || !full)) return running;
+    if (running && (runningFull || !full)) return full && reading ? lookLater(ds, maxAge) : running;
     const st = await getState(ds), age = Date.now() - ((full ? st.listed : st.tried) ?? 0);
-    if (age >= 0 && age < maxAge) return;
+    if (age >= 0 && age < maxAge) return full ? lookLater(ds, maxAge - age) : undefined;
   }
   nextFull ||= full;
-  next ??= (running ?? Promise.resolve()).then(() => {
+  // A pass that could not even start (extension storage refused) must not block all the ones after it.
+  next ??= (running ?? Promise.resolve()).catch(() => {}).then(() => {
     next = undefined;
     runningFull = nextFull;
     nextFull = false;
-    running = pass(runningFull).finally(() => { running = undefined; });
+    running = pass(runningFull).finally(() => { running = undefined; reading = false; });
     return running;
   });
   return next;
@@ -397,3 +475,12 @@ export async function requestSync(req: SyncRequest = {}): Promise<SyncReport | n
   const items = (await db.items.toCollection().primaryKeys()) as string[];
   return { synced: items.filter((id) => !left.includes(id)).length, waiting: left.length, error };
 }
+
+/** The alarm: only for new lines without a clear answer. A line Notion refuses has had its answer: trying it here would set the alarm again, without end. */
+export async function syncWaiting() {
+  const ds = (await getConfig())?.dataSourceId;
+  if (!ds) return;
+  const unsure = (await waiting(ds)).map((id) => creatingKey(ds, id));
+  if (unsure.length && Object.keys(await browser.storage.local.get(unsure)).length) await requestSync();
+}
+export const watchWaiting = () => browser.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) syncWaiting().catch((e) => console.error('OpenCart: sync', e)); });

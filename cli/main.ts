@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { COMPARED, docFor, formatSite, listSites, loadAdapter, testSite } from '../scripts/adapter-test-lib';
+import { COMPARED, docFor, formatSite, listSites, loadAdapter, selectorProblems, testSite } from '../scripts/adapter-test-lib';
 import { openLive } from '../scripts/live';
 import { AdapterSchema } from '../src/lib/adapter-schema';
 import { extractPage } from '../src/lib/extract';
@@ -23,6 +23,8 @@ function validate(name: string) {
   let json: unknown;
   try { json = JSON.parse(readFileSync(join('adapters', name + '.json'), 'utf8')); } catch (e) { return die(`adapters/${name}.json: ${(e as Error).message}`, 1); }
   const r = AdapterSchema.safeParse(json);
+  const bad = r.success ? selectorProblems(r.data) : [];
+  if (bad.length) return die(bad.join('\n'), 1);
   if (r.success) return console.log(`VALID adapters/${name}.json (${r.data.pages.map((p) => p.type).join(', ')})`);
   for (const i of r.error.issues) console.error(`${i.path.join('.') || '(root)'}: ${i.message}`);
   process.exit(1);

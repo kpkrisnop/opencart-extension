@@ -1,0 +1,65 @@
+name: Checks
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # HEAD is the pull request merged into main: HEAD^1 is main, HEAD^2 the pull request.
+      # Every commit is checked, because a file that a later commit deletes stays public.
+      - name: Only files that belong here
+        run: |
+          export LC_ALL=C
+          files=$({ git diff -z --name-only --no-renames HEAD^1 HEAD; git log -z --format= --name-only --no-renames HEAD^1..HEAD^2; } | tr '\0' '\n' | sort -u)
+          if grep -vxF adapters/schema.json <<< "$files" | grep -q '^adapters/'; then
+            rule="A pull request for a shop may change only adapters/<shop>.json (small letters, digits, -) and adapters/index.json. Send other changes separately."
+            bad=$(grep -vE '^adapters/[a-z0-9][a-z0-9-]*\.json$' <<< "$files" || true; grep -xF adapters/schema.json <<< "$files" || true)
+          else
+            rule="New files may only be code (.ts, .css, .mjs, .sh) in src, tests, scripts or cli, text (.md) in docs or skills, and .yml or .md in .github. Only the owner's export changes .github/last-export.txt."
+            new=$(comm -23 <(echo "$files") <(git ls-tree -r -z --name-only HEAD^1 | tr '\0' '\n' | sort))
+            bad=$(grep -vE '^$|^(src/.+\.(ts|css)|src/entrypoints/[^/]+/index\.html|(tests|scripts|cli)/.+\.(ts|mjs|sh)|(docs|skills)/.+\.md|\.github/.+\.(yml|md))$' <<< "$new" || true; grep -xF .github/last-export.txt <<< "$files" || true)
+          fi
+          # Pictures, and pages pasted into another kind of file. Tests (.ts) hold small pages of their own.
+          pages=$({ git diff --no-renames HEAD^1 HEAD -- . ':!*.ts' ':!src/entrypoints/*/index.html'; git log -p --format= --no-renames HEAD^1..HEAD^2 -- . ':!*.ts' ':!src/entrypoints/*/index.html'; } |
+            awk '/^\+\+\+ /{f=substr($0,7);next} /^Binary files /{print;next} tolower($0) ~ /^\+.*(<(!doctype|html|head|body|script|iframe)[ >]|data:image\/)/{print f}' | sort -u)
+          if [ -n "$bad$pages" ]; then
+            echo "::error::This pull request has files that do not belong here. The log of this step says which, and what to do."
+            if [ -n "$bad" ]; then echo "$rule"; echo "Not allowed:"; sed 's/^/- /' <<< "$bad"; fi
+            if [ -n "$pages" ]; then echo "Pictures or saved web pages in:"; sed 's/^/- /' <<< "$pages"; fi
+            echo "Why: this repository is public, and a saved page, report or picture can show a name, an address or an order."
+            echo "What to do: close this pull request, delete its branch, and open a new one from main with only the right files."
+            echo "Deleting the files in a later commit is not enough: the earlier commit stays public."
+            exit 1
+          fi
+      # OpenCart installs an adapter only when its version is higher than the one it has. So a file that is deleted, or put
+      # back with its old version, changes nothing on computers that already have the bad one.
+      - name: Each changed adapter goes up by one version
+        run: |
+          version() { node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version'; }
+          changed() { git diff --name-only --no-renames --diff-filter="$1" HEAD^1 HEAD -- 'adapters/*.json' ':!adapters/schema.json' ':!adapters/index.json'; }
+          bad=0
+          for f in $(changed D); do
+            echo "::error::$f is deleted. Computers that have it keep it. To undo a bad change, publish the last good content again with a higher version."; bad=1
+          done
+          for f in $(changed M); do
+            old=$(git show "HEAD^1:$f" | version); new=$(version < "$f")
+            if [ "$new" != "$((old + 1))" ]; then
+              echo "::error::$f has version $new, but main has $old: it must be $((old + 1)). To undo a bad change, publish the last good content again with version $((old + 1)). Then run npm run gen:index."; bad=1
+            fi
+          done
+          exit $bad
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Adapters are valid
+        run: npm run test:adapter

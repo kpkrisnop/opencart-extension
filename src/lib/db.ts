@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
-import { mergeItem } from './merge';
+import { loadAdapters, SHOPS_KEY } from './adapters';
+import { currentKey, mergeItem } from './merge';
 import { fromV1 } from './migrate';
 import type { Row } from '../sinks/rows';
 import type { Item } from './schema';
@@ -23,16 +24,41 @@ export class OpenCartDB extends Dexie {
     });
     this.version(3).stores({ rows: '[ds+id], ds', deleted: '[ds+id], ds' });
     // A page of the old version, still open while the extension updates, can write a V1 row after the upgrade.
-    this.on('ready', async () => {
+    this.on('ready', async (vip) => {
       const rows = await this.items.filter((r) => !r.variants).toArray();
-      if (!rows.length) return;
-      await this.itemsV1.bulkPut(rows);
-      await this.items.bulkPut(rows.map(fromV1));
+      if (rows.length) {
+        await this.itemsV1.bulkPut(rows);
+        await this.items.bulkPut(rows.map(fromV1));
+      }
+      // Never a reason not to open the list: a key that stays wrong is corrected at the next opening.
+      // From here on only "vip": after waiting for extension storage, "this" would wait for this very hook, forever.
+      try {
+        await loadAdapters();
+        await correctKeys(vip as OpenCartDB);
+      } catch (e) { console.error('OpenCart: product keys', e); }
     });
   }
 }
 
+/** Lines saved before their shop got or lost "idPerVariant". Lines are never joined, also when two now share a key.
+ *  The key is never sent to Notion, so updatedAt stays and nothing is synced. */
+export async function correctKeys(database: OpenCartDB) {
+  const wrong = (it: Item) => it.productKey !== currentKey(it);
+  const ids = (await database.items.filter(wrong).toArray()).map((it) => it.id);
+  if (!ids.length) return;
+  // Only the key, and only where it is still wrong: another tab may be saving, and every write redraws open lists.
+  await database.transaction('rw', database.items, async () => {
+    for (const it of await database.items.bulkGet(ids)) if (it && wrong(it)) await database.items.update(it.id, { productKey: currentKey(it) });
+  });
+}
+
 export const db = new OpenCartDB();
+
+// The worker stored other adapters: every open page and the worker itself follow. Each corrects the keys after it has the new
+// adapters, so a page that was still using the old ones cannot have the last word.
+browser.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && SHOPS_KEY in changes) loadAdapters().then(() => correctKeys(db)).catch((e) => console.error('OpenCart: product keys', e));
+});
 
 /** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost. */
 export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB = db): Promise<void> {
@@ -42,9 +68,13 @@ export function deleteItems(ids: string[], ds: string | null | undefined, databa
   });
 }
 
-/** "Your name" in Settings: kept on this computer and saved on new lines. */
-export const getYourName = async (): Promise<string> => String((await browser.storage.local.get('yourName')).yourName ?? '');
-export const setYourName = (yourName: string) => browser.storage.local.set({ yourName });
+/** "Your name": kept on this computer and saved on new lines. '' until it is entered; nothing can be saved before. */
+export const getYourName = async (): Promise<string> => String((await browser.storage.local.get('yourName')).yourName ?? '').trim();
+export async function setYourName(name: string) {
+  const yourName = name.trim();
+  if (!yourName) throw new Error('The name is empty.');
+  await browser.storage.local.set({ yourName });
+}
 
 /** add: quantities summed. replace: the new quantity. separate: a line of its own. */
 export type Answer = 'add' | 'replace' | 'separate';

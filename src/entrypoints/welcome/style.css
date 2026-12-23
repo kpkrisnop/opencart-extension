@@ -1,0 +1,27 @@
+/* On top of the look of Settings. A step is done, open now, or still to come. */
+.welcome .lead { margin-top: 6px; color: var(--muted); }
+.welcome h2:focus { outline: none; }
+.welcome section > div, .welcome .after { display: none; }
+.welcome section[data-state=done] > .done, .welcome section[data-state=done] > .after:not(:empty), .welcome section[data-state=now] > .body { display: block; }
+.welcome section[data-state=later] { background: none; color: var(--muted); }
+.welcome section[data-state=later] h2 { margin: 0; }
+.welcome section > .done { align-items: center; justify-content: space-between; gap: 8px; }
+.welcome section[data-state=done] > .done { display: flex; }
+.done p { min-width: 0; overflow-wrap: anywhere; }
+.welcome a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.welcome a.btn[hidden] { display: none; }
+.welcome fieldset { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
+.welcome legend { padding: 0; font-weight: 500; }
+.welcome .choice { display: flex; gap: 8px; align-items: center; margin: 0; padding: 6px 0; font-weight: 400; cursor: pointer; }
+.welcome legend + .choice { margin-top: 4px; }
+.choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.panel { margin: 12px 0 0; }
+ol.panel { padding-left: 20px; }
+.panel > * + * { margin-top: 8px !important; }
+.panel a { color: inherit; }
+.panel b { font-weight: 600; }
+#found { margin-top: 12px; }
+#found .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-top: 8px; }
+#found .line .btn { margin-top: 0; flex: none; }
+#skip, .panel + a.btn { margin-top: 20px; }
+#skip { max-width: 100%; height: auto; min-height: var(--control-height); white-space: normal; }

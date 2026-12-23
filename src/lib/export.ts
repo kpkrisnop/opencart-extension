@@ -3,7 +3,7 @@ import { variantText } from './variants';
 
 export const toJSON = (items: Item[]) => JSON.stringify(items, null, 2);
 
-const COLUMNS = ['id', 'site', 'name', 'variant', 'qty', 'price', 'currency', 'originalPrice', 'url', 'tags', 'project', 'status', 'notes', 'seller', 'capturedAt', 'updatedAt'] as const;
+const COLUMNS = ['id', 'site', 'name', 'variant', 'qty', 'price', 'currency', 'originalPrice', 'url', 'tags', 'project', 'status', 'notes', 'seller', 'capturedAt', 'updatedAt', 'priceBy'] as const;
 
 function cell(v: unknown): string {
   let s = v === null || v === undefined ? '' : String(v);

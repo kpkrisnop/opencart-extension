@@ -1,6 +1,8 @@
+import type { Adapter } from '@/lib/adapter-schema';
+import { bundled, loadAdapters } from '@/lib/adapters';
 import { db, getYourName, saveItems, type Answer, type Duplicate } from '@/lib/db';
-import type { ExtractResult } from '@/lib/extract';
-import type { Extracted } from '@/lib/extracted';
+import { failedText, siteOf, sourceLabel, type ExtractResult } from '@/lib/extract';
+import { emptyExtracted, type Extracted } from '@/lib/extracted';
 import { toItem } from '@/lib/merge';
 import { send } from '@/lib/messages';
 import { reportFiles } from '@/lib/report';
@@ -39,17 +41,21 @@ async function targetTab(): Promise<number> {
   return tab.id;
 }
 
-async function inPage<T>(tabId: number, func: () => T): Promise<Awaited<T>> {
-  const [res] = await browser.scripting.executeScript({ target: { tabId }, func: func as any });
+async function inPage<T, A extends unknown[]>(tabId: number, func: (...args: A) => T, ...args: A): Promise<Awaited<T>> {
+  const [res] = await browser.scripting.executeScript({ target: { tabId }, func: func as any, args });
   return res?.result as Awaited<T>;
 }
 
 /** The extractor is injected anew each time: it keeps what it parsed from the page, which may be old by now. */
-async function run<T>(tabId: number, fn: () => T): Promise<Awaited<T>> {
+async function run<T, A extends unknown[]>(tabId: number, fn: (...args: A) => T, ...args: A): Promise<Awaited<T>> {
   await browser.scripting.executeScript({ target: { tabId }, files: ['/extractor.js'] });
-  return inPage(tabId, fn);
+  return inPage(tabId, fn, ...args);
 }
-const readPage = (tabId: number) => run(tabId, () => (globalThis as any).__opencart.extract() as Promise<ExtractResult>);
+async function readPage(tabId: number): Promise<ExtractResult> {
+  const r = await run(tabId, (adapters: Adapter[], own: Adapter[]) => (globalThis as any).__opencart.extract(adapters, own) as Promise<ExtractResult>, await loadAdapters().catch(() => bundled), bundled);
+  if (!r) throw new Error('the page gave no answer'); // Chrome gives null for an error in the page
+  return r;
+}
 
 /** Replaces the children without taking the cursor out of a field that stays. */
 function swap(parent: HTMLElement, ...kids: (Node | string)[]) {
@@ -84,12 +90,35 @@ function readMeta() {
   };
 }
 
+async function openWelcome() {
+  const url = browser.runtime.getURL('/welcome.html');
+  const [tab] = await browser.tabs.query({ url }); // often still open since the install
+  if (tab?.id === undefined) return void (await browser.tabs.create({ url }));
+  await browser.tabs.update(tab.id, { active: true });
+  await browser.windows.update(tab.windowId, { focused: true });
+  await send({ type: 'enter-name' }).catch(() => {}); // it may be in front already: put the cursor in the field
+  // Over the page the popup would keep the keyboard. (The tests open it as a tab.)
+  if (browser.extension.getViews({ type: 'popup' }).includes(window)) window.close();
+}
+const nameBox = () => h('div', { class: 'no-name', 'data-testid': 'no-name' },
+  h('strong', {}, 'First, your name'),
+  h('p', {}, 'OpenCart saves it with your items. So others see who added an item, and whose account got which price. You enter it only once.'),
+  h('button', { type: 'button', class: 'primary', 'data-testid': 'enter-name', onclick: openWelcome }, 'Enter your name'));
+
+/** Without a name nothing can be saved: ask for it, and go on when it is there. */
+async function named() {
+  const entered = new Promise<void>((done) => browser.storage.onChanged.addListener((changes) => { if (changes.yourName?.newValue) done(); }));
+  if (await getYourName()) return;
+  app.replaceChildren(nameBox());
+  await entered;
+  app.replaceChildren(h('p', { class: 'muted' }, 'Reading page…'));
+}
+
 type Answers = Record<string, Answer>;
 
 /** The message to show, or the products that are already on the list: then nothing was saved yet. */
-async function save(r: ExtractResult, picked: Extracted[], answers: Answers): Promise<string | Duplicate[]> {
+async function save(r: ExtractResult, picked: Extracted[], answers: Answers, addedBy: string): Promise<string | Duplicate[]> {
   const meta = readMeta();
-  const addedBy = await getYourName();
   const items = picked.map((e) => toItem(e, { site: r.site, capturedFrom: r.mode, adapterVersion: r.source, addedBy, ...meta }));
   const { saved, duplicates } = await saveItems(items, answers);
   if (duplicates.length) return duplicates;
@@ -293,13 +322,14 @@ function cartView(first: ExtractResult): View {
   };
 }
 
-let view: View, result: ExtractResult, shown = '', tabId: number;
+let view: View, result: ExtractResult, shown = '', tabId = -1; // -1: no tab found
 /** A save or report is running: the page is not read then, and a read that was under way is dropped. */
 let busy = false;
 /** Counts changed fields, to notice one that changed while a save was running. */
 let edits = 0;
 
 const page = h('div', { id: 'page' });
+const failedBox = h('p', { class: 'warn', role: 'status', hidden: true, 'data-testid': 'reader-failed' });
 const msg = h('div', { 'data-testid': 'status', role: 'status' });
 const btn = h('button', { type: 'button', class: 'primary', 'data-testid': 'save', onclick: () => onSave({}) }, 'Save') as HTMLButtonElement;
 const reported = h('p', { class: 'muted', role: 'status', hidden: true });
@@ -325,8 +355,10 @@ async function onSave(answers: Answers) {
   const at = edits;
   try {
     view.check();
-    const res = await save(result, view.picked(), answers);
-    if (typeof res === 'string') { msg.className = 'ok'; msg.textContent = res; if (edits === at) return; }
+    const name = await getYourName();
+    const res = name ? await save(result, view.picked(), answers, name) : null;
+    if (!res) msg.replaceChildren(nameBox());
+    else if (typeof res === 'string') { msg.className = 'ok'; msg.textContent = res; if (edits === at) return; }
     else if (edits !== at) msg.textContent = 'Something changed while saving, and nothing is saved yet. Save again.';
     else msg.replaceChildren(duplicateBox(res, (a) => onSave({ ...answers, ...a })));
     msg.querySelector<HTMLElement>('[role=group]')?.scrollIntoView({ block: 'nearest' });
@@ -364,7 +396,10 @@ function show(r: ExtractResult) {
   const json = JSON.stringify(r);
   if (json === shown) return;
   shown = json;
-  document.getElementById('source')!.textContent = `${r.site} · ${r.source}${r.verified ? '' : ' (unverified)'}`;
+  document.getElementById('source')!.textContent = sourceLabel(r);
+  const failed = failedText(r);
+  if (failedBox.textContent !== failed) failedBox.textContent = failed;
+  failedBox.hidden = !failed;
   if (view && sameProduct(result, r)) {
     const before = essence();
     result = r;
@@ -414,15 +449,24 @@ async function follow(mark: string) {
 (async () => {
   // Read the shared list now: a line that someone else has bought meanwhile must not get this save added to it.
   send({ type: 'sync', maxAge: 10_000 }).catch(() => {});
+  const tab = targetTab(); // now: it can be another tab after the name was entered
+  tab.catch(() => {});
+  await named();
   try {
-    tabId = await targetTab();
+    tabId = await tab;
     const mark = await inPage(tabId, pageMark);
     const r = await readPage(tabId);
-    app.replaceChildren(page, metaFields(), msg, h('div', { class: 'actions' }, btn, reportBtn), reported);
+    app.replaceChildren(failedBox, page, metaFields(), msg, h('div', { class: 'actions' }, btn, reportBtn), reported);
     app.addEventListener('input', (ev) => { if (!msg.contains(ev.target as Node)) changed(); });
     show(r);
     follow(mark);
   } catch (e) {
-    app.replaceChildren(h('p', { class: 'err', 'data-testid': 'error' }, `Can't read this page: ${String((e as Error).message ?? e)}`));
+    const error = String((e as Error).message ?? e);
+    app.replaceChildren(h('p', { class: 'err', 'data-testid': 'error' }, `Can't read this page: ${error}`));
+    // A shop page can still be reported; Chrome's own pages cannot.
+    const url = (await browser.tabs.get(tabId).catch(() => null))?.url ?? '';
+    if (!/^https?:/.test(url)) return;
+    result = { mode: 'item', site: siteOf(url), pageUrl: url, source: 'none', verified: true, items: [emptyExtracted()], missing: [[]], failed: [{ source: 'popup', error }] };
+    app.append(h('div', { class: 'actions' }, reportBtn), reported);
   }
 })();

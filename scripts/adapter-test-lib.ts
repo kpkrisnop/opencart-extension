@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { parseAdapter, type Adapter } from '../src/lib/adapter-schema';
+import { badSelectors } from '../src/lib/engine';
 import { extractPage } from '../src/lib/extract';
 import type { Extracted } from '../src/lib/extracted';
 
@@ -61,6 +62,9 @@ export function docFor(html: string, url: string): Document {
   return new JSDOM(html, { url, virtualConsole: new VirtualConsole() }).window.document;
 }
 
+/** Selectors no browser accepts, which the schema lets through. */
+export const selectorProblems = (a: Adapter) => badSelectors(a.pages, new JSDOM('').window.document).map((sel) => `bad selector: ${sel}`);
+
 export async function testFixture(root: string, site: string, name: string, adapter: Adapter): Promise<FixtureResult> {
   const dir = join(root, 'fixtures', site);
   const meta = JSON.parse(readFileSync(join(dir, name + '.meta.json'), 'utf8'));
@@ -68,7 +72,8 @@ export async function testFixture(root: string, site: string, name: string, adap
   const doc = docFor(readFileSync(join(dir, name + '.html'), 'utf8'), meta.url);
   const r = await extractPage(doc, meta.url, [adapter], { noWait: true });
   const res: FixtureResult = { fixture: `${site}/${name}`, ok: true, problems: [], notes: [] };
-  if (r.source === 'generic') res.problems.push(`no page in the adapter matches ${meta.url}`);
+  for (const f of r.failed ?? []) res.problems.push(`${f.source} stopped with an error: ${f.error}`);
+  if (r.source === 'generic' && !r.failed) res.problems.push(`no page in the adapter matches ${meta.url}`);
   const exps: Expected[] = Array.isArray(expected) ? expected : [expected];
   if (Array.isArray(expected) && r.mode !== 'cart') res.problems.push(`expected a cart page, adapter matched a ${r.mode} page`);
   if (r.items.length !== exps.length) res.problems.push(`rows: expected ${exps.length}, got ${r.items.length}`);
@@ -98,6 +103,8 @@ export async function testSite(root: string, site: string): Promise<SiteResult> 
   try { adapter = loadAdapter(root, site); } catch (e) {
     return { site, ok: false, results: [], schemaError: String(e), unverifiedPages: [] };
   }
+  const bad = selectorProblems(adapter);
+  if (bad.length) return { site, ok: false, results: [], schemaError: bad.join('\n'), unverifiedPages: [] };
   const results: FixtureResult[] = [];
   for (const n of fixtureNames(root, site)) results.push(await testFixture(root, site, n, adapter));
   const unverifiedPages = adapter.pages.filter((p) => p.verified === false).map((p) => `${p.type} (${p.match})`);
@@ -105,8 +112,13 @@ export async function testSite(root: string, site: string): Promise<SiteResult> 
 }
 
 export function listSites(root: string): string[] {
-  return readdirSync(join(root, 'adapters')).filter((f) => f.endsWith('.json') && !f.startsWith('_') && f !== 'schema.json').map((f) => f.slice(0, -5)).sort();
+  return readdirSync(join(root, 'adapters')).filter((f) => f.endsWith('.json') && !f.startsWith('_') && f !== 'schema.json' && f !== 'index.json').map((f) => f.slice(0, -5)).sort();
 }
+
+/** adapters/index.json: what the extension reads to find newer adapters. */
+export const adapterIndex = (root: string) => ({
+  adapters: listSites(root).map((name) => { const { site, version } = loadAdapter(root, name); return { file: name + '.json', site, version }; }),
+});
 
 export function formatSite(r: SiteResult, verbose = false): string {
   const out: string[] = [];

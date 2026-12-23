@@ -9,6 +9,10 @@ export interface Ctx {
   url: string;
   /** The row element in cart mode, else the document. */
   root: Document | Element;
+  /** The shop's domain. */
+  site?: string;
+  /** The row's quantity, for sources with "perQty". */
+  qty?: number | null;
 }
 
 const NUMERIC: FieldName[] = ['price', 'originalPrice', 'qty'];
@@ -165,6 +169,13 @@ function finish(src: Source, v: string, ctx: Ctx): string {
   return v.trim();
 }
 
+/** The number in v; with "perQty" a line total becomes the price of one piece. */
+function amount(src: Source, v: string, ctx: Ctx): number | null {
+  const n = parsePrice(v);
+  if (n === null || !src.perQty) return n;
+  return ctx.qty && ctx.qty > 0 ? Math.round((n / ctx.qty) * 100) / 100 : null;
+}
+
 /** Name/value entries of one source. Without "pair", each text is read as "Name: value" when it has that form. Transforms apply to the value. */
 function readPairs(src: Source, ctx: Ctx): Variant[] {
   if (!src.pair) return [readSource(src, ctx) ?? []].flat().flatMap((v) => parseVariants(finish(src, v, ctx)));
@@ -174,6 +185,20 @@ function readPairs(src: Source, ctx: Ctx): Variant[] {
     const name = label ? said(el.querySelector(label), labelAttr).replace(/\s*[:：]$/, '') : '';
     return v ? [{ name: name || null, value: v }] : [];
   });
+}
+
+const hostOf = (url: string, base?: string) => { try { return new URL(url, base).hostname; } catch { return ''; } };
+
+/** The page is on the shop's domain or a subdomain of it. */
+export const onSite = (site: string, url: string) => { const h = hostOf(url); return h === site || h.endsWith('.' + site); };
+
+/** Pictures load by themselves, so an address built by the adapter could carry page data to any computer. An address therefore stays on
+ *  the shop's own domain or on a host that stood in the value itself. */
+function foreign(field: FieldName, v: string, raw: string | string[], ctx: Ctx): boolean {
+  if (field !== 'image' && field !== 'images' && field !== 'url') return false;
+  const host = hostOf(v, ctx.url);
+  if (!host || onSite(ctx.site ?? hostOf(ctx.url), new URL(v, ctx.url).href)) return false;
+  return ![raw].flat().some((r) => [...r.matchAll(/\/\/([^/?#\s:"']+)/g)].some((m) => m[1]!.toLowerCase() === host));
 }
 
 /** First source that yields a non-empty value wins. "variants" gives a list, "specs" an object. */
@@ -191,19 +216,19 @@ export function readField(field: FieldName, sources: Source[], ctx: Ctx): string
     const raw = readSource(src, ctx);
     if (raw === null) continue;
     if (Array.isArray(raw)) {
-      const vals = raw.map((v) => finish(src, v, ctx)).filter(Boolean);
+      const vals = raw.map((v) => finish(src, v, ctx)).filter((v) => v && !foreign(field, v, raw, ctx));
       if (!vals.length) continue;
       if (field === 'images') return vals;
       const joined = vals.join(src.join ?? ' / ');
       if (!NUMERIC.includes(field)) return joined;
-      const n = parsePrice(joined);
+      const n = amount(src, joined, ctx);
       if (n !== null) return n;
       continue;
     }
     const v = finish(src, raw, ctx);
-    if (!v) continue;
+    if (!v || foreign(field, v, raw, ctx)) continue;
     if (NUMERIC.includes(field)) {
-      const n = parsePrice(v);
+      const n = amount(src, v, ctx);
       if (n !== null) return n;
       continue;
     }
@@ -214,6 +239,7 @@ export function readField(field: FieldName, sources: Source[], ctx: Ctx): string
 
 export function runFields(fields: Page['fields'], ctx: Ctx): Partial<Extracted> {
   const out: Partial<Extracted> = {};
+  if (fields.qty) ctx = { ...ctx, qty: readField('qty', fields.qty, ctx) as number | null };
   for (const [field, sources] of Object.entries(fields) as [FieldName, Source[]][]) {
     const v = readField(field, sources, ctx);
     if (v !== null) (out as any)[field] = v;
@@ -224,10 +250,23 @@ export function runFields(fields: Page['fields'], ctx: Ctx): Partial<Extracted> 
 }
 
 export function findPage(adapters: Adapter[], url: string): { adapter: Adapter; page: Page } | null {
-  for (const adapter of adapters)
+  for (const adapter of adapters) {
+    if (!onSite(adapter.site, url)) continue; // before any regular expression of the adapter: it must not touch other shops
     for (const page of adapter.pages)
       if (new RegExp(page.match).test(url)) return { adapter, page };
+  }
   return null;
+}
+
+/** Selectors the browser does not accept. The schema cannot tell: that takes a document. */
+export function badSelectors(pages: Page[], doc: Document): string[] {
+  const all = pages.flatMap((p) => [typeof p.waitFor === 'object' ? p.waitFor.sel : p.waitFor, p.row,
+    ...Object.values(p.fields).flatMap((sources) => (sources ?? []).flatMap((s) => [s.sel, s.closest, s.pair?.label, s.pair?.value]))]);
+  const empty = doc.createDocumentFragment();
+  return [...new Set(all)].filter((sel): sel is string => {
+    if (!sel) return false;
+    try { empty.querySelector(sel); return false; } catch { return true; }
+  });
 }
 
 export function waitForSelector(doc: Document, sel: string, timeout = 8000): Promise<boolean> {
@@ -242,10 +281,10 @@ export function waitForSelector(doc: Document, sel: string, timeout = 8000): Pro
 }
 
 /** Run one adapter page. Item mode returns one record, cart mode one per row that has a name or url. */
-export function runPage(page: Page, doc: Document, url: string): Partial<Extracted>[] {
-  if (page.type === 'item') return [runFields(page.fields, { doc, url, root: doc })];
+export function runPage(page: Page, doc: Document, url: string, site?: string): Partial<Extracted>[] {
+  if (page.type === 'item') return [runFields(page.fields, { doc, url, root: doc, site })];
   return [...doc.querySelectorAll(page.row!)]
-    .map((row) => runFields(page.fields, { doc, url, root: row }))
+    .map((row) => runFields(page.fields, { doc, url, root: row, site }))
     .filter((r) => r.name || r.url);
 }
 

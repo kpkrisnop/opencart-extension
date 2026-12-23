@@ -7,7 +7,7 @@ export type Status = (typeof STATUSES)[number];
 const Time = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'not a date').transform((s) => new Date(s).toISOString());
 const Web = z.string().regex(/^https?:\/\//i, 'not an http(s) link');
 
-export const PricePointSchema = z.object({ price: z.number(), currency: z.string().nullable().optional(), at: Time });
+export const PricePointSchema = z.object({ price: z.number(), currency: z.string().nullable().optional(), at: Time, /** Who saw it. Missing: unknown. */ by: z.string().optional() });
 /** name: the group ("Size"), or null for a combined choice the shop shows as one text ("0.6 mm,50 cm"). */
 export const VariantSchema = z.object({ name: z.string().nullable(), value: z.string() });
 export type Variant = z.infer<typeof VariantSchema>;
@@ -48,6 +48,8 @@ export const ItemSchema = z.object({
   adapterVersion: z.string().nullable(),
   /** Who saved the line first. Lines from before this setting, or saved without a name, have none. */
   addedBy: z.string().optional(),
+  /** Who captured the current price. Missing: unknown. */
+  priceBy: z.string().optional(),
 });
 export type Item = z.infer<typeof ItemSchema>;
 export type PricePoint = z.infer<typeof PricePointSchema>;

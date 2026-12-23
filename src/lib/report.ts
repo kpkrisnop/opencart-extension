@@ -217,6 +217,6 @@ export function reportFiles(r: ExtractResult, html: string, at: string) {
   return [
     { name: `${r.mode}.html`, text: html, type: 'text/html' },
     { name: `${r.mode}.expected.json`, text: json(r.mode === 'cart' ? r.items.map(stub) : stub(r.items[0]!)), type: 'application/json' },
-    { name: `${r.mode}.meta.json`, text: json({ url: r.pageUrl, capturedAt: at, source: r.source, note: 'Fix the values in expected.json by hand, then move these files to fixtures/<site>/' }), type: 'application/json' },
+    { name: `${r.mode}.meta.json`, text: json({ url: r.pageUrl, capturedAt: at, source: r.source, failed: r.failed, note: 'Fix the values in expected.json by hand, then move these files to fixtures/<site>/' }), type: 'application/json' },
   ];
 }

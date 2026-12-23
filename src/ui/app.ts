@@ -11,8 +11,9 @@ import { variantText } from '../lib/variants';
 import { mountSync, removeItems } from './sync';
 import { choiceKey } from '../lib/choices';
 import { chip } from './chips';
+import { historyTip } from './history';
 import { picker } from './picker';
-import { counts, emptyFilters, facets, filterExceptStatus, filterItems, money, priceChange, pricePoints, sparkPoints, STATUS_LABEL, totals, withTag, type Filters, type StatusFilter } from './logic';
+import { counts, emptyFilters, facets, filterExceptStatus, filterItems, historyPoints, money, priceChange, pricePoints, sparkPoints, STATUS_LABEL, totals, withTag, type Filters, type StatusFilter } from './logic';
 
 type Kids = (Node | string | null | undefined | false)[];
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: Kids): HTMLElementTagNameMap[K] {
@@ -32,6 +33,8 @@ const ICON = {
   gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   ext: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
   panel: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>',
+  noimg: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3.5 17.5l5-4.5 3.5 3 4-4 4.5 4"/></svg>',
   // Mark: a cart basket drawn as an open square with two wheels, in ink.
   mark: '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect width="28" height="28" rx="7" style="fill:var(--accent)"/><path d="M7 9h2l2 8h8l2-6H10.2" fill="none" style="stroke:var(--on-accent)" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="20.5" r="1.4" style="fill:var(--on-accent)"/><circle cx="18" cy="20.5" r="1.4" style="fill:var(--on-accent)"/></svg>',
 };
@@ -43,11 +46,17 @@ const ago = (iso: string) => {
   return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)} days ago` : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
+type View = 'list' | 'gallery';
+// On this computer only. localStorage, because it is there before the first drawing.
+const VIEW_KEY = 'opencart-view';
+
 export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
   let items: Item[] = [];
   const f: Filters = emptyFilters();
   const selected = new Set<string>();
   let expanded: string | null = null;
+  // The side panel is too narrow for cards: always a list there.
+  let view: View = !opts.compact && localStorage.getItem(VIEW_KEY) === 'gallery' ? 'gallery' : 'list';
   let confirmDelete = false;
   const notice = h('p', { class: 'notice', role: 'status', 'aria-live': 'polite', 'data-testid': 'notice' });
 
@@ -80,6 +89,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
   }
   // Rows as they are on the page. One that would look the same stays: another person's change must not close a menu or take the focus here.
   const shown = new Map<string, { as: string; el: HTMLElement }>();
+  const tip = historyTip((id) => { const el = shown.get(id)?.el, item = items.find((i) => i.id === id); return el && item ? { cell: el.querySelector<HTMLElement>('.hist'), item } : null; });
   // Kept across renders: the list is rebuilt on every database change, and typed text must survive that.
   const drafts = new Map<string, { el: HTMLElement; dirty: () => boolean }>();
   const tagIn = picker({ kind: 'tags', multi: true, create: true, label: 'Tag for selected', testid: 'bulk-tag', placeholder: 'tag', options: () => facets(items).tags });
@@ -124,6 +134,13 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
   const importBtn = h('button', { class: 'btn secondary', 'data-testid': 'import', title: 'Add the items of a JSON export', onclick: () => importFile.click() }, 'Import');
   const bulk = h('div', { class: 'bulk', 'data-testid': 'bulk' });
   const list = h('div', { class: 'list', 'data-testid': 'list' });
+  const viewBtn = (v: View, label: string, icon: string) => h('button', { class: 'view-btn', 'aria-label': label, title: label, 'aria-pressed': String(view === v), 'data-testid': 'view-' + v, onclick: () => {
+    view = v;
+    localStorage.setItem(VIEW_KEY, v);
+    for (const b of viewSwitch.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.testid === 'view-' + v));
+    render();
+  } }, svg(icon));
+  const viewSwitch = h('div', { class: 'views', role: 'group', 'aria-label': 'View' }, viewBtn('list', 'List', ICON.list), viewBtn('gallery', 'Gallery', ICON.grid));
   const sync = mountSync({ read: true });
 
   const rail = h('nav', { class: 'rail', 'aria-label': 'OpenCart' },
@@ -144,7 +161,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
         h('div', { class: 'actions' }, importBtn, importFile, exportSel, openBtn)),
       sync.el, countsBox,
       h('div', { class: 'filters' }, search, tagSel.el, projSel.el, siteSel),
-      bulk, notice, list)));
+      opts.compact ? bulk : h('div', { class: 'listbar' }, bulk, viewSwitch), notice, list)));
 
   // ---- dynamic parts
   function fillSelect(s: HTMLSelectElement, all: string, values: string[], current: string, label = (v: string) => v) {
@@ -186,7 +203,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     openBtn.textContent = selected.size ? `Open ${selected.size} in tabs` : 'Open in tabs';
     openBtn.disabled = !selected.size;
     renderBulk(rows);
-    renderList(rows);
+    tip.during(() => renderList(rows));
   }
 
   // Built once and never moved: the menu, typed text and focus of the tag field survive every rebuild of the bar.
@@ -237,17 +254,23 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
       h('button', { class: 'btn ghost', onclick: () => { selected.clear(); render(); } }, 'Clear'));
   }
 
-  function spark(it: Item) {
-    const prices = pricePoints(it);
-    if (prices.length < 2) return h('span', { class: 'spark-none', title: 'One price point so far' }, prices.length ? 'since ' + ago(it.createdAt) : '–');
-    const pts = sparkPoints(prices, 72, 22);
+  function historyCell(it: Item) {
+    const points = historyPoints(it), prices = pricePoints(it);
+    if (!points.length) return h('span', { class: 'spark-none' }, '–');
     const lo = Math.min(...prices), hi = Math.max(...prices);
-    const label = `Price history: ${prices.length} points, low ${money(lo, it.currency)}, high ${money(hi, it.currency)}`;
-    const el = svg(`<svg class="spark" viewBox="0 0 72 22" width="72" height="22" role="img" data-testid="spark"><title></title><polyline points="${pts}" fill="none" stroke="var(--chart-3)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`);
     // Set as text: the label contains the currency string, which comes from the shop page.
-    el.setAttribute('aria-label', label);
-    el.querySelector('title')!.textContent = label;
-    return el;
+    const cell = h('button', { class: 'hist', 'data-testid': 'history', 'aria-label': `Price history of ${it.name}: ${points.length} point${points.length === 1 ? '' : 's'}${prices.length > 1 ? `, low ${money(lo, it.currency)}, high ${money(hi, it.currency)}` : ''}` },
+      prices.length < 2 ? h('span', { class: 'spark-none' }, 'since ' + ago(it.createdAt))
+        : svg(`<svg class="spark" viewBox="0 0 72 22" width="72" height="22" aria-hidden="true" data-testid="spark"><polyline points="${sparkPoints(prices, 72, 22)}" fill="none" stroke="var(--chart-3)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`) as unknown as Node);
+    tip.bind(cell, it);
+    return cell;
+  }
+
+  function picture(it: Item) {
+    const none = () => h('span', { class: 'noimg' }, svg(ICON.noimg));
+    if (!it.images[0]) return none();
+    const img = h('img', { alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: it.images[0], onerror: () => img.replaceWith(none()) });
+    return img;
   }
 
   function priceCell(it: Item) {
@@ -276,7 +299,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     const read = { tags: () => tags.get().join('\n'), project: () => project.get().join(''), notes: () => notes.value, qty: () => qty.value };
     const before = { tags: read.tags(), project: read.project(), notes: read.notes(), qty: read.qty() };
     const changed = (k: keyof typeof read) => read[k]() !== before[k];
-    const el = h('div', { class: 'editor', 'data-testid': 'editor' },
+    const el = h('div', { class: 'editor', role: 'group', 'aria-label': 'Edit ' + it.name, 'data-testid': 'editor' },
       tags.el, project.el, h('label', { class: 'qty' }, h('span', {}, 'Qty'), qty),
       h('label', { class: 'wide' }, h('span', {}, 'Notes'), notes),
       h('div', { class: 'editor-actions' },
@@ -300,7 +323,26 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     return el;
   }
 
+  // What a line and a card have in common.
+  const check = (it: Item) => h('input', { type: 'checkbox', checked: selected.has(it.id), 'aria-label': 'Select ' + it.name, 'data-testid': 'row-check', onchange: (e: Event) => { (e.target as HTMLInputElement).checked ? selected.add(it.id) : selected.delete(it.id); render(); } });
+  const nameAndSub = (it: Item) => [
+    h('button', { class: 'name', title: view === 'gallery' ? it.name : null, 'data-testid': 'row-name', 'aria-expanded': String(expanded === it.id), onclick: () => { expanded = expanded === it.id ? null : it.id; render(); } }, it.name),
+    h('div', { class: 'sub' }, [variantText(it.variants), siteName(it.site), it.seller && it.seller !== siteName(it.site) ? it.seller : null, it.addedBy && `added by ${it.addedBy}`].filter(Boolean).join(' · '))];
+  const chips = (it: Item) => h('div', { class: 'tags' }, it.project ? chip('projects', it.project) : null, ...it.tags.map((t) => chip('tags', t)));
+  const shopLink = (it: Item) => !hasLink(it) ? h('span', {}) : h('a', { class: 'open', href: it.url, target: '_blank', rel: 'noreferrer', 'data-testid': 'row-open', 'aria-label': 'Open ' + it.name + ' in the shop', title: 'Open in the shop' }, svg(ICON.ext));
+
+  const line = (it: Item) => h('div', { class: 'row' + (selected.has(it.id) ? ' sel' : ''), role: 'row', 'data-testid': 'row', 'data-id': it.id },
+    check(it), h('div', { class: 'product' }, picture(it), h('div', {}, ...nameAndSub(it))), chips(it),
+    h('span', { class: 'r num' }, '×' + it.qty), priceCell(it), historyCell(it), statusSelect(it), shopLink(it));
+  const card = (it: Item) => h('div', { class: 'card' + (selected.has(it.id) ? ' sel' : '') + (expanded === it.id ? ' editing' : ''), role: 'group', 'aria-label': it.name, 'data-testid': 'row', 'data-id': it.id },
+    h('div', { class: 'pic' }, picture(it), h('label', { class: 'tick' }, check(it))),
+    h('div', { class: 'about' }, ...nameAndSub(it)),
+    h('div', { class: 'worth' }, priceCell(it), historyCell(it)),
+    chips(it),
+    h('div', { class: 'foot' }, statusSelect(it), h('span', { class: 'num' }, '×' + it.qty), shopLink(it)));
+
   function renderList(rows: Item[]) {
+    list.classList.remove('gallery'); // the messages below are not cards
     if (!items.length) {
       list.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'Nothing saved yet. Open a product or cart page in any shop and click the OpenCart button in the toolbar.')));
       return;
@@ -309,24 +351,14 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
       list.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'No items match these filters.'), h('button', { class: 'btn secondary', onclick: () => { Object.assign(f, emptyFilters()); search.value = ''; render(); } }, 'Clear filters')));
       return;
     }
+    const gallery = view === 'gallery';
     const head = h('div', { class: 'row head', role: 'row' },
       h('span', {}), h('span', {}, 'Product'), h('span', {}, 'Tags'), h('span', { class: 'r' }, 'Qty'), h('span', { class: 'r' }, 'Price'), h('span', {}, 'History'), h('span', {}, 'Status'), h('span', {}));
-    const focus = document.activeElement as HTMLElement | null, at = focus?.closest<HTMLElement>('.row')?.dataset.id;
-    swap(list, head, ...rows.flatMap((it) => {
-      const as = JSON.stringify([it, selected.has(it.id), expanded === it.id]), old = shown.get(it.id);
-      const row = old?.as === as ? old.el : h('div', { class: 'row' + (selected.has(it.id) ? ' sel' : ''), role: 'row', 'data-testid': 'row', 'data-id': it.id },
-        h('input', { type: 'checkbox', checked: selected.has(it.id), 'aria-label': 'Select ' + it.name, 'data-testid': 'row-check', onchange: (e: Event) => { (e.target as HTMLInputElement).checked ? selected.add(it.id) : selected.delete(it.id); render(); } }),
-        h('div', { class: 'product' },
-          it.images[0] ? h('img', { src: it.images[0], alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('span', { class: 'noimg' }),
-          h('div', {},
-            h('button', { class: 'name', 'data-testid': 'row-name', 'aria-expanded': String(expanded === it.id), onclick: () => { expanded = expanded === it.id ? null : it.id; render(); } }, it.name),
-            h('div', { class: 'sub' }, [variantText(it.variants), siteName(it.site), it.seller && it.seller !== siteName(it.site) ? it.seller : null, it.addedBy && `added by ${it.addedBy}`].filter(Boolean).join(' · ')))),
-        h('div', { class: 'tags' }, it.project ? chip('projects', it.project) : null, ...it.tags.map((t) => chip('tags', t))),
-        h('span', { class: 'r num' }, '×' + it.qty),
-        priceCell(it),
-        spark(it),
-        statusSelect(it),
-        !hasLink(it) ? h('span', {}) : h('a', { class: 'open', href: it.url, target: '_blank', rel: 'noreferrer', 'aria-label': 'Open ' + it.name + ' in the shop', title: 'Open in the shop' }, svg(ICON.ext)));
+    const focus = document.activeElement as HTMLElement | null, at = focus?.closest<HTMLElement>('[data-id]')?.dataset.id;
+    list.classList.toggle('gallery', gallery);
+    swap(list, ...(gallery ? [] : [head]), ...rows.flatMap((it) => {
+      const as = JSON.stringify([view, it, selected.has(it.id), expanded === it.id]), old = shown.get(it.id);
+      const row = old?.as === as ? old.el : gallery ? card(it) : line(it);
       shown.set(it.id, { as, el: row });
       return expanded === it.id ? [row, editor(it)] : [row];
     }));

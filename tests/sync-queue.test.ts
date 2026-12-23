@@ -47,7 +47,10 @@ describe('sync queue', () => {
     await a.restart();
     expect(await a.waiting()).toEqual(['c', 'd']);
     await go(a.m.requestSync());
-    expect(sent()).toEqual(['a', 'b', 'c', 'c', 'd']);
+    expect(sent()).toEqual(['a', 'b', 'c', 'd']); // the row of c can still appear
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    await go(a.m.requestSync());
+    expect(sent()).toEqual(['a', 'b', 'c', 'd', 'c']);
     expect(api.rows()).toHaveLength(4);
     expect(await a.waiting()).toEqual([]);
   });

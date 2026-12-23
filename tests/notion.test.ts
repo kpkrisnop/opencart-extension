@@ -85,6 +85,16 @@ describe('Notion requests (simulated API)', () => {
     const wrong = api.addSource({ Name: { title: {} }, Price: { rich_text: {} } });
     await expect(go(a.m.adoptDatabase(api.token, { id: wrong.id, title: 'Bad' }))).rejects.toThrow(/"Price" is rich_text, needs number/);
   });
+  it('offers only real pages for a new database: saved products are left out and do not use up the limit', async () => {
+    const target = (await go(a.m.searchTargets(api.token, 'data_source')))[0]!;
+    for (let i = 0; i < 620; i++) api.addRow(target.id, { Name: cell.title('Product ' + i) });
+    expect(await go(a.m.searchTargets(api.token, 'page'))).toEqual([{ id: 'home', title: 'Shopping' }]);
+    api.notes = Array.from({ length: 620 }, (_, i) => ({ id: 'n' + i, title: 'Note ' + i }));
+    const pages = await go(a.m.searchTargets(api.token, 'page'));
+    expect(pages.length).toBeGreaterThanOrEqual(500);
+    expect(pages.every((p) => p.title.startsWith('Note '))).toBe(true);
+    expect((await go(a.m.searchTargets(api.token, 'data_source'))).map((t) => t.title)).toEqual(['OpenCart']);
+  });
   it('a row archived in Notion is updated, not duplicated', async () => {
     await go((await a.save(mk('1')))());
     api.rows()[0]!.is_archived = true;

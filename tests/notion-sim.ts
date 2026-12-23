@@ -24,7 +24,7 @@ export class NotionSim {
   pages = new Map<string, SimPage>();
   databasesInTrash = new Set<string>();
   /** What the databases are in. Everything in a trashed page counts as trashed; whether a row says so is not documented, so the worst is assumed. */
-  home = { parent: 'page_id' as 'page_id' | 'block_id', shared: true, in_trash: false };
+  home = { parent: 'page_id' as 'page_id' | 'block_id' | 'workspace', shared: true, in_trash: false };
   /** Notion's own app shows dates to the minute; that the API keeps the seconds is not documented. */
   minuteDates = false;
   calls: Call[] = [];
@@ -71,6 +71,8 @@ export class NotionSim {
     this.pages.set(id, p);
     return p;
   }
+  /** Pages that are not rows. */
+  notes = [{ id: 'home', title: 'Shopping' }];
   trash(pageId: string, in_trash = true) { this.pages.get(pageId)!.in_trash = in_trash; }
 
   // ---- Cells
@@ -143,22 +145,28 @@ export class NotionSim {
     const all = [...(this.index ?? this.pages).values()].filter((p) => p.ds === s.id && !p.in_trash && !this.trashedAbove(s) && (body.archive_status === 'all' || !p.is_archived) && test(this.show(p)));
     const by = body.sorts?.[0]?.timestamp;
     if (by) all.sort((a, b) => (by === 'created_time' ? a.created - b.created : Math.floor(a.edited / 60_000) - Math.floor(b.edited / 60_000)));
+    const r = this.list(all, body);
+    return { ...r, results: r.results.map((p) => this.show(p, only)) };
+  }
+  private list<T>(all: T[], body: any) {
     const from = body.start_cursor ? Number(body.start_cursor) : 0, to = from + Math.min(body.page_size ?? 100, this.pageSize);
-    return { object: 'list', results: all.slice(from, to).map((p) => this.show(p, only)), has_more: to < all.length, next_cursor: to < all.length ? String(to) : null };
+    return { object: 'list', results: all.slice(from, to), has_more: to < all.length, next_cursor: to < all.length ? String(to) : null };
   }
   private run(method: string, path: string, body: any): unknown {
     const [route, params] = path.split('?') as [string, string?];
     const [, kind, id, sub] = route.split('/');
     if (route === '/users/me') return { object: 'user', type: 'bot', bot: { workspace_name: 'Test space' } };
     if (route === '/search') {
-      return { results: !this.shared ? [] : body.filter.value === 'page' ? [{ object: 'page', id: 'home', properties: { title: { type: 'title', title: [{ plain_text: 'Shopping' }] } } }]
-        : [...this.sources.values()].map((s) => this.showSource(s)), has_more: false };
+      // Every row of a database is a page too. The order is not documented, so the worst is assumed: rows first.
+      const all: any[] = !this.shared ? [] : body.filter.value === 'data_source' ? [...this.sources.values()].map((s) => this.showSource(s))
+        : [...this.rows().map((p) => this.show(p)), ...this.notes.map(({ id, title }) => ({ object: 'page', id, parent: { type: 'workspace', workspace: true }, properties: { title: { type: 'title', title: [{ plain_text: title }] } } }))];
+      return this.list(all, body);
     }
     if (route === '/databases' && method === 'POST') {
       const s = this.addSource(body.initial_data_source.properties, body.title[0].text.content);
       return { object: 'database', id: s.db, data_sources: [{ id: s.id, name: s.title }] };
     }
-    if (kind === 'databases') return { object: 'database', id, in_trash: this.databasesInTrash.has(id!), parent: { type: this.home.parent, [this.home.parent]: this.home.parent === 'page_id' ? 'home' : 'column' } };
+    if (kind === 'databases') return { object: 'database', id, in_trash: this.databasesInTrash.has(id!), parent: { type: this.home.parent, [this.home.parent]: this.home.parent === 'workspace' ? true : this.home.parent === 'page_id' ? 'home' : 'column' } };
     if (kind === 'blocks' && !this.home.shared) throw new Refused(404, 'object_not_found', 'Could not find block with ID: ' + id);
     if (kind === 'blocks') return { object: 'block', id, in_trash: this.home.in_trash, parent: { type: 'page_id', page_id: 'home' } };
     if (kind === 'pages' && id === 'home' && this.home.shared) return { object: 'page', id, in_trash: this.home.in_trash, parent: { type: 'workspace', workspace: true } };

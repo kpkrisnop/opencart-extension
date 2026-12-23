@@ -1,0 +1,24 @@
+{
+  "adapters": [
+    {
+      "file": "aliexpress.json",
+      "site": "aliexpress.com",
+      "version": 4
+    },
+    {
+      "file": "homepro.json",
+      "site": "homepro.co.th",
+      "version": 4
+    },
+    {
+      "file": "shopee.json",
+      "site": "shopee.co.th",
+      "version": 4
+    },
+    {
+      "file": "thaiwatsadu.json",
+      "site": "thaiwatsadu.com",
+      "version": 6
+    }
+  ]
+}

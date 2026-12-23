@@ -1,5 +1,5 @@
 import type { Adapter } from './adapter-schema';
-import { fill, findPage, runPage, waitForSelector } from './engine';
+import { badSelectors, fill, findPage, runPage, waitForSelector } from './engine';
 import { genericExtract } from './generic';
 import { REQUIRED_FIELDS, type Extracted } from './extracted';
 
@@ -13,7 +13,20 @@ export interface ExtractResult {
   items: Extracted[];
   /** Required fields (name, price, url) that came back empty, per item. */
   missing: string[][];
+  /** Readers that stopped with an error on this page, so the next one was used. */
+  failed?: { source: string; error: string }[];
 }
+
+/** What the popup says when a reader failed, or ''. */
+export function failedText(r: Pick<ExtractResult, 'source' | 'failed'>): string {
+  if (!r.failed?.length) return '';
+  const after = 'Check the values, and choose Report extraction so it can be fixed.';
+  if (r.source === 'generic' && r.failed.some((f) => f.source === 'generic')) return `This page could not be read. ${after}`;
+  return `${r.failed[0]!.source} does not work on this page. ${r.source === 'generic' ? 'The general reader' : r.source} was used instead. ${after}`;
+}
+
+/** The popup's line about where the values come from. */
+export const sourceLabel = (r: Pick<ExtractResult, 'site' | 'source' | 'verified'>) => `${r.site} · ${r.source}${r.verified ? '' : ' (unverified)'}`;
 
 export function siteOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'unknown'; }
@@ -49,37 +62,46 @@ function finalize(e: Extracted, pageUrl: string, mode: 'item' | 'cart'): Extract
 export interface ExtractOptions {
   /** Skip waitFor (tests run on static DOM). */
   noWait?: boolean;
+  /** Tried when the adapter from the first list fails: the ones that came with the program. */
+  fallback?: Adapter[];
 }
 
-/** Fallback chain: matching site adapter page, filled in by the generic extractor (item mode only). */
+/** Fallback chain: the site's adapter, when that fails the one from opts.fallback, then the general reader. Item pages are filled in by the general reader. */
 export async function extractPage(doc: Document, url: string, adapters: Adapter[], opts: ExtractOptions = {}): Promise<ExtractResult> {
-  const hit = findPage(adapters, url);
-  let mode: 'item' | 'cart' = 'item';
-  let items: Extracted[];
-  if (hit) {
-    const { page } = hit;
-    mode = page.type;
-    const wf = page.waitFor;
-    if (wf && !opts.noWait) {
-      const sel = typeof wf === 'string' ? wf : wf.sel;
-      await waitForSelector(doc, sel, typeof wf === 'string' ? undefined : wf.timeout);
-    }
-    const rows = runPage(page, doc, url);
-    items = mode === 'item' ? rows.map((r) => fill({ ...stripNulls(genericExtract(doc, url)), ...r })) : rows.map(fill);
-  } else {
-    items = [fill(genericExtract(doc, url))];
-  }
-  items = items.map((e) => finalize(e, url, mode));
-  return {
-    mode,
-    site: hit?.adapter.site ?? siteOf(url),
-    pageUrl: url,
-    source: hit ? `${hit.adapter.site}@${hit.adapter.version}` : 'generic',
-    verified: hit ? hit.page.verified !== false : true,
-    items,
-    missing: items.map((e) => REQUIRED_FIELDS.filter((f) => e[f] === null || e[f] === '')),
+  const failed: NonNullable<ExtractResult['failed']> = [];
+  const fail = (source: string, e: unknown) => { if (!failed.some((f) => f.source === source)) failed.push({ source, error: String((e as Error)?.message ?? e) }); };
+  const general = () => { try { return genericExtract(doc, url); } catch (e) { fail('generic', e); return {}; } };
+  const result = (mode: 'item' | 'cart', items: Extracted[], hit?: NonNullable<ReturnType<typeof findPage>>): ExtractResult => {
+    items = items.map((e) => finalize(e, url, mode));
+    return {
+      mode,
+      site: hit?.adapter.site ?? siteOf(url),
+      pageUrl: url,
+      source: hit ? sourceOf(hit.adapter) : 'generic',
+      verified: hit ? hit.page.verified !== false : true,
+      items,
+      missing: items.map((e) => REQUIRED_FIELDS.filter((f) => e[f] === null || e[f] === '')),
+      ...(failed.length && { failed }),
+    };
   };
+  for (const list of [adapters, opts.fallback ?? []]) {
+    const hit = findPage(list, url);
+    if (!hit) { if (failed.length) continue; break; } // no page for this address is an answer, not an error
+    const { page } = hit, source = sourceOf(hit.adapter);
+    if (failed.some((f) => f.source === source)) continue;
+    try {
+      const bad = badSelectors([page], doc);
+      if (bad.length) throw new Error('bad selector: ' + bad.join(' | '));
+      const wf = page.waitFor;
+      if (wf && !opts.noWait) await waitForSelector(doc, typeof wf === 'string' ? wf : wf.sel, typeof wf === 'string' ? undefined : wf.timeout);
+      const rows = runPage(page, doc, url, hit.adapter.site);
+      return result(page.type, page.type === 'item' ? rows.map((r) => fill({ ...stripNulls(general()), ...r })) : rows.map(fill), hit);
+    } catch (e) { fail(source, e); }
+  }
+  return result('item', [fill(general())]);
 }
+
+const sourceOf = (a: Adapter) => `${a.site}@${a.version}`;
 
 function stripNulls<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>;

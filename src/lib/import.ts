@@ -1,6 +1,8 @@
+import { loadAdapters } from './adapters';
 import { db, type OpenCartDB } from './db';
-import { productKey } from './merge';
+import { idIsKey, productKey } from './merge';
 import { fromV1 } from './migrate';
+import { noteImported } from './names';
 import { ItemSchema, type Item } from './schema';
 
 export interface ImportReport {
@@ -20,7 +22,7 @@ function read(row: any): Item | string {
   if (r.success) {
     const it = r.data;
     // A V1 id is its own key. Any other key is computed again: a wrong one would merge later saves into another product.
-    const v1Key = it.productKey === it.id && it.id.startsWith(`${it.site}:${it.productId}`);
+    const v1Key = !idIsKey(it.site, it.productId) && it.productKey === it.id && it.id.startsWith(`${it.site}:${it.productId}`);
     return v1Key ? it : { ...it, productKey: productKey(it.site, it.productId, it.variants) };
   }
   const i = r.error.issues[0]!;
@@ -32,6 +34,7 @@ export async function importItems(text: string, database: OpenCartDB = db): Prom
   let rows: unknown;
   try { rows = JSON.parse(text); } catch { throw new Error('This is not a JSON file.'); }
   if (!Array.isArray(rows)) throw new Error('This is not an OpenCart export: it should hold a list of items.');
+  await loadAdapters().catch(() => {}); // the keys below follow the adapters in use
   const out: ImportReport = { added: 0, updated: 0, unchanged: 0, rejected: [], changed: [] };
   const good: Item[] = [];
   rows.forEach((row, i) => {
@@ -39,6 +42,7 @@ export async function importItems(text: string, database: OpenCartDB = db): Prom
     if (typeof it === 'string') out.rejected.push({ row: i + 1, name: String(row?.name ?? '').slice(0, 60), why: it });
     else good.push(it);
   });
+  await noteImported(good.filter((it) => !it.addedBy).map((it) => it.id)); // first: a line must not be here without the note
   await database.transaction('rw', database.items, async () => {
     for (const it of good) {
       const old = await database.items.get(it.id);

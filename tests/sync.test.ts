@@ -60,7 +60,7 @@ describe('a new computer', () => {
   });
   it('gets a complete item, and sees that the product is already on the list', async () => {
     const full = line('1', { id: 'uuid-1', productKey: '', productId: '99', name: 'Pipe', variants: [{ name: 'Size', value: 'M' }, { name: 'Color', value: 'Red' }], qty: 2.5, originalPrice: 150, sku: 'SKU-1', seller: 'Shop A',
-      description: 'long\ntext', specs: { Weight: '1 kg', 'Inner: size': '2' }, tags: ['a', 'b'], notes: 'two\nlines', aliases: ['tube', 'ท่อ'], addedBy: 'Som', status: 'bought', capturedFrom: 'cart' });
+      description: 'long\ntext', specs: { Weight: '1 kg', 'Inner: size': '2' }, tags: ['a', 'b'], notes: 'two\nlines', aliases: ['tube', 'ท่อ'], addedBy: 'Som', priceBy: 'Dad', status: 'bought', capturedFrom: 'cart' });
     const { productKey } = await import('../src/lib/merge');
     full.productKey = productKey(full.site, full.productId, full.variants);
     const [, b] = await pair(full);
@@ -83,6 +83,34 @@ describe('a new computer', () => {
     expect((await c.items()).map((i) => [i.id, i.notes])).toEqual([['1', ''], ['2', 'old copy'], ['3', '']]);
     expect(notion.rows()).toHaveLength(3);
   });
+});
+
+it.each(['Name', 'Produkt'])('an empty database made by hand at the root of the workspace is enough: its columns are added, and two computers share it (title column "%s")', async (title) => {
+  notion.sources.clear();
+  notion.notes = [];
+  notion.home.parent = 'workspace';
+  ds = notion.addSource({ [title]: { title: {} } }).id;
+  for (let i = 0; i < 3; i++) notion.addRow(ds, {}); // Notion starts a table with empty rows
+  const a = await computer(), b = await computer();
+  for (const c of [a, b]) {
+    expect(await go(c.m.searchTargets(notion.token, 'page'))).toEqual([]);
+    const [t] = await go(c.m.searchTargets(notion.token, 'data_source'));
+    await go(c.m.adoptDatabase(notion.token, t!));
+    await c.connect(t!.id);
+  }
+  expect(source().columns.map((c) => c.name).sort()).toEqual([title, ...Object.keys(PROPERTIES)].sort());
+  await go((await a.save(line('1'), line('2')))());
+  await go(b.open());
+  expect((await b.items()).map((i) => i.name)).toEqual(['Item 1', 'Item 2']);
+  await go((await b.edit('1', { status: 'bought', name: 'New' }))());
+  await b.remove('2');
+  await go(b.open()); await go(a.open());
+  expect(await a.items()).toMatchObject([{ id: '1', status: 'bought', name: 'New' }]);
+  // The last line, trashed by hand: seen up to the root, so it is known that the database itself is not in the trash.
+  notion.trash(page('1'));
+  await go(a.open());
+  expect(await a.items()).toEqual([]);
+  expect(notion.rows()).toHaveLength(3);
 });
 
 describe('edits on two computers', () => {
@@ -528,9 +556,50 @@ describe('traffic', () => {
   it('two open lists read once', async () => {
     const [a] = await pair(line('1'));
     await go(Promise.all([a.m.requestSync({ full: true, maxAge: 10_000 }), a.m.requestSync({ full: true, maxAge: 10_000 })]));
-    await go(a.m.requestSync({ full: true, maxAge: 10_000 }));
     await go(a.m.requestSync({ maxAge: 50_000 }));
     expect(notion.calls.filter((c) => c.path === '/data_sources/' + ds)).toHaveLength(1);
+  });
+  // Opening is what people do to see the latest list: a trashed row must not stay until the next look, minutes later.
+  const opened = () => a0.m.requestSync({ full: true, maxAge: 10_000 });
+  let a0: Computer;
+  it('a list opened shortly after a look still notices a row trashed since', async () => {
+    [a0] = await pair(line('1'), line('2'));
+    await go(opened());
+    notion.trash(page('1'));
+    vi.setSystemTime(Date.now() + 6_000);
+    const from = Date.now();
+    await go(opened());
+    expect((await a0.items()).map((i) => i.id)).toEqual(['2']);
+    expect(Date.now() - from).toBeLessThan(10_000);
+  });
+  it('a list opened while a look is under way still notices a row trashed after it was listed', async () => {
+    [a0] = await pair(line('1'), line('2'));
+    let second: Promise<unknown> | undefined;
+    notion.after = (_, path) => {
+      if (second || !path.includes('filter_properties')) return;
+      notion.trash(page('1'));
+      second = opened();
+    };
+    await go(opened());
+    await go(second!);
+    expect((await a0.items()).map((i) => i.id)).toEqual(['2']);
+  });
+  it('opening again and again costs one look per 10 seconds', async () => {
+    [a0] = await pair(line('1'));
+    await go(opened());
+    const from = Date.now(), all: Promise<unknown>[] = [];
+    for (let i = 0; i < 9; i++) { vi.setSystemTime(from + i * 1000); all.push(opened()); await vi.advanceTimersByTimeAsync(0); }
+    await go(Promise.all(all));
+    expect(notion.calls.filter((c) => c.path.includes('filter_properties'))).toHaveLength(2);
+  });
+  it('a Refresh meanwhile makes the look that was put off unnecessary', async () => {
+    [a0] = await pair(line('1'));
+    await go(opened());
+    const putOff = opened();
+    await vi.advanceTimersByTimeAsync(1000);
+    await go(a0.open());
+    await go(putOff);
+    expect(notion.calls.filter((c) => c.path.includes('filter_properties'))).toHaveLength(2);
   });
   it('a trashed row is noticed while the list stays open', async () => {
     const [a] = await pair(line('1'), line('2'));
@@ -542,6 +611,16 @@ describe('traffic', () => {
 });
 
 describe('interrupted', () => {
+  it('a pass that could not start does not stop the ones after it', async () => {
+    const [a] = await pair(line('1'));
+    await a.edit('1', { notes: 'mine' });
+    let second: Promise<unknown> | undefined;
+    vi.spyOn(a.local, 'set').mockImplementationOnce(async () => { second = a.m.requestSync(); second.catch(() => {}); await vi.advanceTimersByTimeAsync(0); throw new Error('disk full'); });
+    await go(a.m.requestSync()).catch(() => {});
+    await go(second!).catch(() => {});
+    await go(a.open());
+    expect(plain(cells('1').Notes)).toBe('mine');
+  });
   it.each([1, 3, 6, 10, 14])('a worker stopped at request %i continues: nothing lost or doubled', async (at) => {
     const [a, b] = await pair(line('1'), line('2'));
     await go((await b.edit('2', { status: 'bought' }))());

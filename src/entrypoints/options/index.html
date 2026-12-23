@@ -9,6 +9,7 @@
   <body>
     <main class="settings">
       <a id="to-list" class="btn secondary" href="/list.html" data-testid="to-list">Back to the list</a>
+      <a id="to-welcome" class="btn ghost" href="/welcome.html" data-testid="to-welcome">Show the first steps again</a>
       <h1>Settings</h1>
       <section>
         <h2>You</h2>
@@ -16,9 +17,9 @@
           <label for="name">Your name</label>
           <div class="line">
             <input id="name" autocomplete="name" maxlength="60" aria-describedby="name-help" data-testid="name" />
-            <button class="btn secondary" data-testid="save-name">Save</button>
           </div>
-          <p id="name-help" class="help">Shown on the items you add from now on, so others know who wants them. Kept on this computer.</p>
+          <p id="name-help" class="help">Needed to save items. Shown on the items you add from now on and next to the prices you save, so others know who wants them and who got which price. Kept on this computer and, when you share the list, in Notion.</p>
+          <button class="btn secondary" data-testid="save-name">Save</button>
         </form>
         <p id="name-msg" class="help" role="status" data-testid="name-msg"></p>
       </section>
@@ -32,19 +33,38 @@
             <input id="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-help" data-testid="token" />
             <button class="btn primary" data-testid="connect">Connect</button>
           </div>
-          <p id="token-help" class="help">Kept only in this browser and sent only to api.notion.com. Create one at app.notion.com/developers/connections, then share a page with it.</p>
+          <p id="token-help" class="help">Kept only in this browser and sent only to api.notion.com. Create one at app.notion.com/developers/connections, then add it to your database in Notion.</p>
         </form>
         <div id="target" hidden>
-          <label for="page">Create a new database in this page</label>
-          <div class="line"><select id="page" data-testid="page"></select><button id="create" class="btn primary" data-testid="create">Create database</button></div>
-          <label for="db">Or use an existing database (missing columns are added to it)</label>
-          <div class="line"><select id="db" data-testid="db"></select><button id="use" class="btn secondary" data-testid="use">Use this one</button></div>
+          <label for="db">Use an existing database</label>
+          <div class="line"><select id="db" aria-describedby="db-help" data-testid="db"></select><button id="use" class="btn primary" data-testid="use">Use this one</button></div>
+          <ol id="db-help" class="help">
+            <li>First computer only: in Notion, make an empty table database.</li>
+            <li>Open the database, then its menu ••• &gt; Connections, and add your connection.</li>
+            <li>Press Connect above, then choose the database here. Missing columns are added to it.</li>
+          </ol>
+          <label for="page">Or create one inside a page</label>
+          <div class="line"><select id="page" aria-describedby="page-help" data-testid="page"></select><button id="create" class="btn secondary" data-testid="create">Create database</button></div>
+          <p id="page-help" class="help">Only for the first computer, and only if you shared a page with the key. No page here is fine: the key then sees nothing but your database.</p>
         </div>
         <div id="sync" class="line" hidden>
           <button id="sync-all" class="btn primary" data-testid="sync-all">Sync now</button>
           <button id="disconnect" class="btn ghost" data-testid="disconnect">Disconnect</button>
         </div>
         <p id="msg" class="help" role="status" aria-live="polite" data-testid="msg"></p>
+      </section>
+      <section aria-labelledby="shops-title" data-testid="shops">
+        <h2 id="shops-title">Shops</h2>
+        <p class="help">OpenCart knows how to read these shops. It looks for newer versions once a day and installs them by itself. This check sends nothing about you or your list.</p>
+        <table class="shops" aria-labelledby="shops-title">
+          <thead><tr><th scope="col">Shop</th><th scope="col">Product page</th><th scope="col">Cart</th><th scope="col">Version</th></tr></thead>
+          <tbody id="shops"></tbody>
+        </table>
+        <p class="help">Other shops use the general reader. Check the values before you save.</p>
+        <div class="shops-line">
+          <button id="update-shops" type="button" class="btn secondary" data-testid="update-shops">Update shops</button>
+          <p id="shops-status" class="help" role="status" data-testid="shops-status"></p>
+        </div>
       </section>
     </main>
     <script type="module" src="./main.ts"></script>

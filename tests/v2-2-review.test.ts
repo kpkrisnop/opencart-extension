@@ -206,4 +206,16 @@ it('an answer that breaks off counts as no connection, and the row is not made t
   expect((await a.state()).failed).toEqual([]);
 });
 
+it('a request that is never answered does not stop the sync for good', async () => {
+  const [a] = await pair(line('1'));
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; }); // on fake time
+  let lost = 0;
+  vi.stubGlobal('fetch', (url: string, init: any) => (init.method === 'PATCH' && !lost++ ? new Promise((_, no) => init.signal?.addEventListener('abort', () => no(new Error('timed out')))) : notion.fetch(url, init)));
+  await go(Promise.race([(await a.edit('1', { notes: 'mine' }))(), new Promise((r) => setTimeout(r, 90_000))]));
+  expect(lost).toBe(2);
+  expect(plain(row('1').properties.Notes)).toBe('mine');
+  expect(await a.waiting()).toEqual([]);
+  expect((await a.state()).error).toBeUndefined();
+});
+
 it('the simulated Notion speaks the pinned version', () => expect(NOTION_VERSION).toBe('2025-09-03'));

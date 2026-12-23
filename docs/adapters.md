@@ -19,10 +19,19 @@ One JSON file per site in `adapters/<site>.json`. Adapters are **data**, run by 
 }
 ```
 
+## Versions and updates
+
+- Raise `version` by one with every change (at most 1,000,000), then run `npm run gen:index`. It writes `adapters/index.json` (file, site and version of every adapter); a unit test fails when that file is old.
+- OpenCart downloads the index from `main` of the public repository once a day and on **Settings > Shops > Update shops**, and then only the files with a higher version than the one in use. Per shop the highest valid version is used; the one that came with the program wins a tie.
+- File names: small letters, digits and `-`, then `.json`, at most 200,000 bytes. `site` is the shop's own domain in small letters, not a shared ending such as `co.th`. `site` and `version` in the file must be the same as in the index.
+- A file that fails the schema is refused and the old version stays in use. If it uses an option, source, field or transform the installed program does not know, Settings shows "Update OpenCart to use the newest version". So release the program first, then the adapter that needs it.
+- To take back a bad version, publish the old content again with a higher version. Removing an adapter from the index does not remove it from computers that have it.
+- An adapter that stops with an error on a page (a bad selector, for example) is skipped there: the one that came with the program reads the page, else the general reader, and the popup says so. `npm run test:adapter` and `opencart validate` refuse bad selectors.
+
 ## Pages
 
 - `type`: `item` (one product) or `cart` (one product per `row`).
-- `match`: regex tested against the full page URL. First matching page of the first matching adapter wins.
+- `match`: regex tested against the full page URL, but only on `site` and its subdomains. It cannot name another domain. First matching page of the first matching adapter wins.
 - `row` (cart): selector for one product line. Field selectors are relative to the row. Rows with neither name nor url are dropped.
 - `waitFor`: selector (or `{sel, timeout}`) to wait for before extracting. Use it on SPAs (Shopee, AliExpress).
 - `verified`: set `false` when the page type was written without a real fixture. The popup shows "(unverified)".
@@ -30,6 +39,8 @@ One JSON file per site in `adapters/<site>.json`. Adapters are **data**, run by 
 ## Fields
 
 `name, price, currency, originalPrice, image, images, variants, specs, sku, qty, seller, url, productId, description`
+
+An address in `image`, `images` or `url` must be on the shop's own domain, or on a host that stands in the value the source read. Any other address is dropped, so that an adapter cannot send page data elsewhere.
 
 Each field is a list of sources; **the first source that yields a non-empty value wins**. `price`, `originalPrice` and `qty` are parsed as numbers (`"฿1,234.50"` -> 1234.5); a value that does not parse falls through to the next source.
 
@@ -51,6 +62,8 @@ In item mode, fields the adapter leaves empty are filled by the generic extracto
 
 **Product key:** a saved line has its own random id. Lines of the same product and choice share a `productKey`, `site:productId[:hash(variants)]`, which is how the popup sees that something is already on the list. It ignores variant names, case and spaces, so `Color: Atom Voice` (item page) and `Atom Voice` (cart row) match. Make `productId` identical on the item page and the cart row of the same product.
 
+**`"idPerVariant": true`** (beside `site`): the shop gives every size or colour its own `productId`, so the key is `site:productId` without the variants. Use it when the item page names the choice and the cart does not, and only when saved pages prove that different choices have different ids. Otherwise two sizes become one line. Lines already saved are corrected when the list opens and when a downloaded adapter changes this option, in both directions. Lines are never joined.
+
 ## Sources
 
 | from | keys | reads |
@@ -62,6 +75,8 @@ In item mode, fields the adapter leaves empty are filled by the generic extracto
 | `text-regex` | `pattern`, `sel`?, `group`?, `flags`? | regex over the text of `sel` (or the row/body). Group 1 by default. |
 | `url` | `pattern`?, `group`? | page URL, or a regex group of it. |
 | `const` | `value` | a literal (`"THB"`, `"HomePro"`). |
+
+**Line totals:** some carts show only the total of a line. Add `"perQty": true` to that `price` or `originalPrice` source and the number is divided by the row's `qty`. The page must read `qty`; when it is empty, the source gives nothing instead of the total.
 
 ## Transforms
 

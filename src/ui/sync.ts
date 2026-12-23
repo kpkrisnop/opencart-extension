@@ -14,7 +14,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 /** Set only when it changed, so a screen reader does not repeat it every minute. */
 const say = (e: HTMLElement, text: string) => { if (e.textContent !== text) e.textContent = text; e.hidden = !text; };
 
-const when = (iso: string) => {
+export const when = (iso: string) => {
   const d = new Date(iso), time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + time;
 };
@@ -25,6 +25,7 @@ export function problems(st: SyncState): string {
   return [
     st.error,
     st.missing.length && `Notion has no usable column ${st.missing.map((c) => `"${c}"`).join(', ')}. Someone renamed, deleted or changed it. Change it back in Notion, or choose the database again in Settings. The other columns still sync.`,
+    st.double?.length && `Notion has two rows for ${st.double.slice(0, 3).map((n) => `"${n.slice(0, 60)}"`).join(', ')}. OpenCart uses only the older one. Check both rows, for example for "bought", correct the older one, then delete the newer one in Notion.`,
     failed.length && `${st.failed.length} item${st.failed.length === 1 ? '' : 's'} could not be synced and will be tried again. ${failed.join(' ')}`,
   ].filter(Boolean).join(' ');
 }
@@ -38,6 +39,8 @@ export function mountSync({ read }: { read: boolean }) {
   const box = el('div', { class: 'sync', 'data-testid': 'sync' }, el('div', { class: 'sync-line' }, state, button), error);
   box.hidden = true;
 
+  /** The sync could not even store its state, so the reason is only in the answer. */
+  let broken = '';
   let ds: string | null = null, left = 0, sub: { unsubscribe(): void } | undefined;
   async function draw() {
     const at = ds;
@@ -45,9 +48,9 @@ export function mountSync({ read }: { read: boolean }) {
     const st = await getState(at);
     if (at !== ds) return;
     say(state, [st.at ? `Notion: last synced ${when(st.at)}` : 'Notion: not synced yet', left ? `${left} change${left === 1 ? '' : 's'} waiting` : ''].filter(Boolean).join(' · '));
-    say(error, problems(st));
+    say(error, broken || problems(st));
   }
-  const ask = (m: { full?: boolean; maxAge?: number }) => (ds ? send({ type: 'sync', ...m }).catch(() => {}) : Promise.resolve());
+  const ask = (m: { full?: boolean; maxAge?: number }) => (ds ? send({ type: 'sync', ...m }).then((r) => { broken = r?.error && !('synced' in r) ? r.error : ''; return draw(); }).catch(() => {}) : Promise.resolve());
   const open = () => { if (read && document.visibilityState === 'visible') ask({ full: true, maxAge: 10_000 }); };
   async function connect() {
     const c = await getConfig(), now = (c?.token && c.dataSourceId) || null;

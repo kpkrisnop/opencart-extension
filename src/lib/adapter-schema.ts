@@ -11,7 +11,9 @@ export type FieldName = (typeof FIELD_NAMES)[number];
  *  Regex without "to" returns group 1 (or the whole match); with "to" returns "to" with $1..$n filled in. */
 export const TransformSchema = z.union([
   z.enum(['trim', 'collapse', 'price', 'number', 'int', 'abs-url', 'strip-query', 'lower', 'upper', 'first-line', 'decode-uri']),
-  z.object({ re: z.string(), to: z.string().optional(), flags: z.string().optional() }).strict(),
+  z.object({ re: z.string(), to: z.string().optional(), flags: z.string().optional() }).strict().superRefine((t, ctx) => {
+    try { new RegExp(t.re, t.flags); } catch (e) { ctx.addIssue({ code: 'custom', message: `bad regex: ${e}` }); }
+  }),
 ]);
 
 export const SourceSchema = z
@@ -29,6 +31,8 @@ export const SourceSchema = z
     /** css, only for "variants" and "specs": each match is one entry; label and value are selectors inside it. No value = the match itself, no label = no name.
      *  An element is read as: labelAttr/valueAttr if given and present, else its text, else its aria-label, title or image alt. Matches without a value are skipped. */
     pair: z.object({ label: z.string().optional(), value: z.string().optional(), labelAttr: z.string().optional(), valueAttr: z.string().optional() }).strict().optional(),
+    /** price / originalPrice on a cart page: the shop shows the total of the line, so divide it by the row's qty. Without a qty the source gives nothing. */
+    perQty: z.boolean().optional(),
     /** jsonld / script-json: dot path, e.g. "offers.price" or "props.pageProps.product[0].name". Arrays without an index take the first element. */
     path: z.string().optional(),
     /** jsonld: @type to look for (default "Product"). */
@@ -64,7 +68,7 @@ export const WaitForSchema = z.union([z.string(), z.object({ sel: z.string(), ti
 export const PageSchema = z
   .object({
     type: z.enum(['item', 'cart']),
-    /** Regex tested against the full page URL. */
+    /** Regex tested against the full page URL, only on pages of the adapter's own site. */
     match: z.string(),
     /** false = written without a real fixture; treat results with suspicion. */
     verified: z.boolean().optional(),
@@ -80,15 +84,24 @@ export const PageSchema = z
     try { new RegExp(p.match); } catch (e) { ctx.addIssue({ code: 'custom', message: `bad match regex: ${e}` }); }
     for (const [f, sources] of Object.entries(p.fields))
       if (f !== 'variants' && f !== 'specs' && sources?.some((s) => s.pair)) ctx.addIssue({ code: 'custom', message: `"pair" works only in variants and specs, not in "${f}"` });
+    for (const [f, sources] of Object.entries(p.fields))
+      if (sources?.some((s) => s.perQty) && (p.type !== 'cart' || (f !== 'price' && f !== 'originalPrice') || !p.fields.qty)) ctx.addIssue({ code: 'custom', message: `"perQty" works only in price and originalPrice of a cart page that also reads qty, not in "${f}"` });
     if (p.type === 'cart' && !p.row) ctx.addIssue({ code: 'custom', message: 'cart page needs "row"' });
   });
+
+/** The shop's domain in small letters. The adapter works there and on its subdomains, so a shared ending such as "co.th" is refused: it would be every shop. */
+export const SiteSchema = z.string().max(100).regex(/^(?!(?:ac|co|com|edu|go|gov|in|net|or|org)\.[a-z]{2}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'not the domain of one shop, in small letters');
+/** Capped, so that there is always room above a wrong version. */
+export const VersionSchema = z.number().int().min(1).max(1_000_000);
 
 export const AdapterSchema = z
   .object({
     $schema: z.string().optional(),
-    site: z.string().min(1),
-    version: z.number().int().min(1),
+    site: SiteSchema,
+    version: VersionSchema,
     notes: z.string().optional(),
+    /** The shop gives every choice (size, colour) its own productId. The variants are then left out of the product key, so an item page that names the size and a cart that does not are the same product. */
+    idPerVariant: z.boolean().optional(),
     pages: z.array(PageSchema).min(1),
   })
   .strict();

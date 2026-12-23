@@ -1,5 +1,5 @@
 import { choiceKey } from '../lib/choices';
-import type { Item, Status } from '../lib/schema';
+import type { Item, PricePoint, Status } from '../lib/schema';
 import { variantText } from '../lib/variants';
 
 export type StatusFilter = Status | 'all';
@@ -45,6 +45,16 @@ export function facets(items: Item[]) {
 
 /** Saved prices in the item's current currency. Points in another currency cannot be compared. */
 export const pricePoints = (it: Item) => it.priceHistory.filter((p) => (p.currency ?? it.currency) === it.currency).map((p) => p.price);
+
+/** Every saved price, newest first. The lowest is marked when there is something to compare it with, in the item's current currency. */
+export function historyPoints(it: Item): { price: number; currency: string | null; at: string; by?: string; lowest: boolean }[] {
+  // A line without points can still have a price: that is one point.
+  const all: PricePoint[] = it.priceHistory.length || it.price === null ? it.priceHistory : [{ price: it.price, currency: it.currency, at: it.capturedAt, by: it.priceBy }];
+  const prices = pricePoints(it), low = Math.min(...prices), differ = prices.some((p) => p !== low);
+  return all.map((p) => ({ ...p, currency: p.currency ?? it.currency }))
+    .map((p) => ({ ...p, lowest: differ && p.currency === it.currency && p.price === low }))
+    .reverse().sort((a, b) => b.at.localeCompare(a.at));
+}
 
 /** Change from the first saved price to the current one. null with fewer than two points or no change. */
 export function priceChange(it: Item): { from: number; to: number; diff: number } | null {

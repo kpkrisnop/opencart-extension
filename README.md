@@ -8,13 +8,16 @@ Working name. Not related to the OpenCart e-commerce platform (opencart.com).
 
 | Shop | Product page | Cart page |
 |---|---|---|
-| Shopee TH, AliExpress, HomePro | yes | yes |
-| Thaiwatsadu | yes | untested |
+| Shopee TH, AliExpress, HomePro, Thaiwatsadu | yes | yes |
 | Any other shop | general reader; check the values | no |
 
 ## Install
 
-Download **OpenCart.zip** from [Releases](https://github.com/kpkrisnop/opencart-extension/releases) and follow [docs/install.md](docs/install.md). Connecting Notion: [docs/notion.md](docs/notion.md).
+Open [Releases](https://github.com/kpkrisnop/opencart-extension/releases), click **OpenCart.zip** under **Assets** of the version at the top, and follow [docs/install.md](docs/install.md). Connecting Notion: [docs/notion.md](docs/notion.md).
+
+Fixes for shops arrive by themselves, once a day while Chrome is open. To get them now, open Settings and click **Update shops**. You need a new OpenCart.zip only when the program itself changes.
+
+**You have 1.2.2 or older?** It cannot update shops. Install the newest OpenCart.zip once: [step 4 of the guide](docs/install.md#4-updates).
 
 ## Change it with an AI agent
 
@@ -24,9 +27,11 @@ Each shop is one JSON file in `adapters/`, so an agent can fix a shop or add a n
 npx skills add kpkrisnop/opencart-extension
 ```
 
-Then ask your agent, for example: *"Use the opencart-adapter skill. OpenCart reads the wrong price on this shop: <link>"* or *"Add support for <shop>"*. It needs Node.js and git. The skill explains how to get the code, build it, and load your own version without losing your list.
+Then ask your agent, for example: *"Use the opencart-adapter skill. OpenCart reads the wrong price on this shop: <link>"* or *"Add support for <shop>"*. It needs Node.js and git. The skill explains how to get the code, build it, and test your own version without losing your list.
 
-For a page that needs a login, such as a cart, open it yourself and click **Report extraction** in OpenCart. It saves the page to your Downloads for the agent. Check it for personal data before you share it with anyone.
+To share a fix, open a pull request with only the shop's file and `adapters/index.json`. After it is merged, everyone receives it without a new OpenCart.zip. No GitHub account? Send the shop's JSON file to the person who gave you OpenCart.
+
+For a page that needs a login, such as a cart, open it yourself and click **Report extraction** in OpenCart. It saves the page to your Downloads for the agent. Never add it to a pull request, and check it for personal data before you share it with anyone.
 
 ## For developers
 

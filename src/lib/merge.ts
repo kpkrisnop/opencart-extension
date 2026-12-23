@@ -1,3 +1,4 @@
+import { idPerVariantSites } from './adapters';
 import { choiceKey } from './choices';
 import type { Extracted } from './extracted';
 import { hash } from './extract';
@@ -17,10 +18,27 @@ export function variantKey(label: string | null | undefined): string {
     .join('|');
 }
 
+/** Not the shop's own id: missing, or made by extract.ts from the address (u...) or the name (n...), which two sizes can share. */
+const MADE_UP = /^(?:unknown|[un][0-9a-z]{1,7})?$/;
+
+/** The product id alone says which product and choice it is. */
+export const idIsKey = (site: string, productId: string) => idPerVariantSites.has(site) && !MADE_UP.test(productId);
+
 /** The same choice gives the same key as V1's item id, so new captures match migrated items. */
 export function productKey(site: string, productId: string, variants: Variant[]): string {
+  if (idIsKey(site, productId)) return `${site}:${productId}`;
   const vk = variantKey(variantText(variants));
   return `${site}:${productId}${vk ? ':' + hash(vk) : ''}`;
+}
+
+/** The key a stored line should have by the adapters in use. It differs from the stored key only after a shop got or lost "idPerVariant";
+ *  every other key stays as it is, because lines from V1 and from Notion can have a key of their own. */
+export function currentKey(it: Item): string {
+  const productId = String(it.productId ?? ''), bare = `${it.site}:${productId}`;
+  if (idIsKey(it.site, productId)) return bare;
+  if (it.productKey !== bare || MADE_UP.test(productId)) return it.productKey;
+  // The key names no choice: there is none, or it was made while the shop had the option. A V1 line gets its id back.
+  return it.id === bare || it.id.startsWith(bare + ':') ? it.id : productKey(it.site, productId, it.variants);
 }
 
 /** "Desk" and "desk" are one tag, as in Notion. The first spelling stays, so put the tags already on the line first. */
@@ -45,7 +63,7 @@ const web = (u: string | null) => (u && /^https?:\/\//i.test(u) ? u : null);
 export function toItem(e: Extracted, m: SaveMeta): Item {
   if (e.qty === null || !(e.qty > 0 && e.qty < Infinity)) throw new Error(`Fill in the quantity of "${e.name ?? 'this item'}"`);
   const now = m.now ?? new Date().toISOString();
-  const productId = e.productId ?? 'unknown';
+  const productId = e.productId ?? 'unknown', by = m.addedBy && { by: m.addedBy };
   return {
     id: crypto.randomUUID(),
     productKey: productKey(m.site, productId, e.variants),
@@ -67,7 +85,7 @@ export function toItem(e: Extracted, m: SaveMeta): Item {
     capturedAt: now,
     createdAt: now,
     updatedAt: now,
-    priceHistory: e.price !== null ? [{ price: e.price, currency: e.currency, at: now }] : [],
+    priceHistory: e.price !== null ? [{ price: e.price, currency: e.currency, at: now, ...by }] : [],
     tags: joinTags(...(m.tags ?? [])),
     project: m.project ?? null,
     status: m.status ?? (m.capturedFrom === 'cart' ? 'in-cart' : 'want'),
@@ -75,6 +93,7 @@ export function toItem(e: Extracted, m: SaveMeta): Item {
     aliases: [],
     adapterVersion: m.adapterVersion,
     ...(m.addedBy && { addedBy: m.addedBy }),
+    ...(m.addedBy && e.price !== null && { priceBy: m.addedBy }),
   };
 }
 
@@ -87,9 +106,9 @@ export function mergeItem(old: Item, fresh: Item, qty: 'add' | 'replace'): Item 
   const history = [...old.priceHistory];
   const last = history[history.length - 1];
   if (fresh.price !== null) {
-    const p = { price: fresh.price, currency: fresh.currency, at: fresh.capturedAt };
-    // ponytail: one point per price change, or per hour when unchanged; enough for a sparkline.
-    if (!last || last.price !== p.price || Date.parse(p.at) - Date.parse(last.at) >= PRICE_POINT_MIN_GAP_MS) history.push(p);
+    const p = { price: fresh.price, currency: fresh.currency, at: fresh.capturedAt, ...(fresh.priceBy && { by: fresh.priceBy }) };
+    // ponytail: one point per price change, or per hour when unchanged; enough for a sparkline. Another person seeing the same price counts too.
+    if (!last || last.price !== p.price || (p.by && p.by !== last.by) || Date.parse(p.at) - Date.parse(last.at) >= PRICE_POINT_MIN_GAP_MS) history.push(p);
   }
   const newPrice = fresh.price !== null && fresh.price !== old.price;
   return {
@@ -98,6 +117,8 @@ export function mergeItem(old: Item, fresh: Item, qty: 'add' | 'replace'): Item 
     name: fresh.name !== '(no name)' ? fresh.name : old.name,
     images: pick(old.images, fresh.images),
     price: pick(old.price, fresh.price),
+    // Who saw this price. Without a name it is unknown; the old name belongs to the old price.
+    priceBy: fresh.price !== null ? fresh.priceBy : old.priceBy,
     currency: pick(old.currency, fresh.currency),
     // The strike-through price belongs to the price it was captured with.
     originalPrice: newPrice ? fresh.originalPrice : pick(old.originalPrice, fresh.originalPrice),

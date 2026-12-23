@@ -12,7 +12,8 @@ export default defineConfig({
     name: 'OpenCart',
     description: 'Save products from any shop into one list, with tags and projects.',
     // <all_urls>: extraction runs on any shop the user opens, and "Open all" injects the variant/qty overlay.
-    permissions: ['storage', 'scripting', 'tabs', 'downloads', 'sidePanel'],
+    // alarms: the daily look for newer adapters, and a second try for a new line that Notion did not confirm.
+    permissions: ['storage', 'scripting', 'tabs', 'downloads', 'sidePanel', 'alarms'],
     host_permissions: ['<all_urls>'],
     action: { default_title: 'Save to OpenCart' },
     ...(fixedId && { key: PUBLIC_KEY }),
