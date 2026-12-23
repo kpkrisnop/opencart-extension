@@ -2,6 +2,10 @@
 
 Save products from any shop into one list: name, price, variants, quantity, store, details and picture. Works on product pages and whole carts. Add tags, projects and notes, and share one list between several computers through your own Notion database.
 
+![Demo: OpenCart reads a product page, fills its window, saves the item and shows it in the list](docs/demo.gif)
+
+*Illustrated demo of v1.5.0, with a made-up shop.*
+
 Working name. Not related to the OpenCart e-commerce platform (opencart.com).
 
 **Early version.** Sharing through Notion has been tested against a simulated Notion only. Try it on a new, empty database first. OpenCart never buys, checks out or pays.

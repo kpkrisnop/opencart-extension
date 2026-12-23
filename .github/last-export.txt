@@ -2,7 +2,7 @@
 9a2805eab758c48a51f4d1268fce9bd5258f429b .github/workflows/checks.yml
 2146af4deb305ceaaab926f2e1b494416c7c893a .github/workflows/release.yml
 ab07a611c33ca6e37d29f3704fcd0a16eb5d1eb4 .gitignore
-baab372fe2e334228da961efd95d7285def5b174 README.md
+955e695910d0c5d85df4636546bc26a567523f65 README.md
 9ee82421588f67629a2209a14d7f9a32577b0684 adapters/aliexpress.json
 e22354dd6ab811c16f6565ad526572013bf5400e adapters/homepro.json
 463e320a4210fa2a91163461b27f42dd65df541d adapters/index.json
@@ -12,6 +12,7 @@ e22354dd6ab811c16f6565ad526572013bf5400e adapters/homepro.json
 30fef140247e08308115a59d1e57ab15a1f05409 cli/main.ts
 2c6a98bd59ef96dcd3e6263ff9e1c58b02f04d6a cli/opencart.mjs
 acd72282d2d2a2e83c0df6837eb6061ca886582d docs/adapters.md
+367806186d64e5f6d7c2885fd9f5b3b72b9e958e docs/demo.gif
 dd25972251120fd68e2499ff2586f0302dd51a83 docs/install.md
 71ad07f9b1b6b112155ebba329b2b5bf27558ec5 docs/notion.md
 9a776d0f75c514df165b45f153887dabebea3367 package-lock.json
