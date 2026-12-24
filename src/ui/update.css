@@ -1,2 +1,7 @@
 .update { margin: 10px; font-size: 13px; }
 .update > * + * { margin-top: 8px; }
+/* A newer version is out: quiet, one line where there is room. */
+.newer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px; font-size: 13px; }
+.newer p { flex: 1 1 200px; }
+.newer div { display: flex; flex-wrap: wrap; gap: 6px; }
+.newer .btn { --control: 32px; padding: 0 12px; }

@@ -71,7 +71,7 @@ export function keyForm(at: string, done: (key: ShownKey, there: boolean) => voi
     el('label', { for: token.id }, 'Notion key (API token)'), token,
     el('p', { id: `token-help-${at}`, class: 'help' }, 'Like a password: anyone who has it can read, change and delete the whole list. Kept only in this browser and sent only to api.notion.com.'),
     el('label', { for: name.id }, 'Name'), name,
-    el('p', { id: `key-name-help-${at}`, class: 'help' }, 'Only you see it. Without a name, the key is called after its workspace.'),
+    el('p', { id: `key-name-help-${at}`, class: 'help' }, 'Only you see it. Without a name, the key gets the name of its connection in Notion.'),
     el('div', { class: 'line' }, save, button('ghost', 'key-cancel', 'Cancel', () => close())), msg);
   box.hidden = true;
   // Counts up when the form is closed: a late answer then stores nothing.
@@ -94,9 +94,9 @@ export function keyForm(at: string, done: (key: ShownKey, there: boolean) => voi
     put(save, 'Checking the key…');
     put(msg, '');
     try {
-      const workspace = await checkKey(typed);
+      const about = await checkKey(typed);
       if (mine !== turn) return;
-      const r = await addKey(typed, name.value, workspace);
+      const r = await addKey(typed, name.value, about);
       if (mine !== turn) return;
       close();
       done(r.key, r.there);

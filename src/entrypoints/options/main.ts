@@ -7,6 +7,7 @@ import { KEYS, learnWorkspaces, overview } from '@/sinks/keys';
 import { explain, getStop } from '@/sinks/notion';
 import { followInfo, listOfPage, listQuery, wear } from '@/ui/lists';
 import { mountName } from '@/ui/name';
+import { mountNewestCheck } from '@/ui/newest';
 import { mountShops } from '@/ui/shops';
 import { mountUpdate } from '@/ui/update';
 import { keyCard } from './key-card';
@@ -153,7 +154,9 @@ addKeyBtn.addEventListener('click', () => { put(keysMsg, ''); addKeyBtn.hidden =
 
 mountName(from, $<HTMLFormElement>('name-form'), $('name-msg'), undefined, undefined, true);
 mountShops($<HTMLTableSectionElement>('shops'), $<HTMLButtonElement>('update-shops'), $('shops-status'));
+mountNewestCheck($<HTMLButtonElement>('check-newest'), $('newest-status'));
 mountUpdate();
+$('version').textContent = browser.runtime.getManifest().version;
 await refresh().catch((e) => put(listsMsg, explain(e)));
 followInfo((info) => { page.info = info; if (!adding?.saving) draw(); });
 if (location.hash === '#add-list') {

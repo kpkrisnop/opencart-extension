@@ -176,9 +176,11 @@ export async function notionFetch(token: string, method: string, path: string, b
 
 // ---- Setup calls used by the options page
 
-export const testToken = async (token: string): Promise<string> => {
-  const me = await notionFetch(token, 'GET', '/users/me');
-  return me.bot?.workspace_name ?? me.name ?? 'connected';
+/** What Notion says about a key: its workspace, and the name its connection has there ('': none given). */
+export interface About { workspace: string; name: string }
+export const testToken = async (token: string): Promise<About> => {
+  const me = await notionFetch(token, 'GET', '/users/me'), name = typeof me.name === 'string' ? me.name : '';
+  return { workspace: me.bot?.workspace_name ?? (name || 'connected'), name };
 };
 
 export interface Target { id: string; title: string }

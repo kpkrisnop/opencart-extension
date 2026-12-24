@@ -3,7 +3,10 @@ html { --pk-bottom: 106px; scroll-padding-bottom: 116px; /* the menus and the cu
 body { display: flex; flex-direction: column; width: 380px; min-height: 340px; } /* main takes the rest, also below a note */
 .bar { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 6px 0 16px; }
 .brand { font-size: 21px; }
-#shop { min-width: 0; overflow: hidden; color: var(--bar-mute); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+#where { display: grid; min-width: 0; font-size: 13px; line-height: 1.4; }
+#where > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#shop { color: var(--bar-mute); }
+#where a:focus-visible { outline-offset: -3px; }
 #open-list { margin-left: auto; }
 /* With several lists: the line on top, the band and Save in the colour of the list that Save goes to. */
 .many .bar { height: 53px; border-top: 5px solid var(--lc); }

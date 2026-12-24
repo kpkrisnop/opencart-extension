@@ -11,6 +11,7 @@ body > .bar { display: flex; align-items: center; justify-content: space-between
 #name-form > .btn, #name-msg { margin-top: 14px; }
 summary { width: fit-content; margin-top: 8px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 ol.help { padding-left: 20px; }
+.newest { margin-top: 12px; }
 .again { padding-top: 22px; border-top: 1px solid var(--edge); }
 .after { margin-top: 12px; }
 [hidden] + .after { margin-top: 0; }

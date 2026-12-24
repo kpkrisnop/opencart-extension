@@ -21,7 +21,7 @@ Working name. Not related to the OpenCart e-commerce platform (opencart.com).
 
 Open [Releases](https://github.com/kpkrisnop/opencart-extension/releases), click **OpenCart.zip** under **Assets** of the version at the top, and follow [docs/install.md](docs/install.md). Connecting Notion: [docs/notion.md](docs/notion.md).
 
-Fixes for shops arrive by themselves, once a day while Chrome is open. To get them now, open Settings and click **Update shops**. You need a new OpenCart.zip only when the program itself changes.
+Fixes for shops arrive by themselves, once a day while Chrome is open. To get them now, open Settings and click **Update shops**. You need a new OpenCart.zip only when the program itself changes. OpenCart asks GitHub once a day whether there is a newer version and tells you above the list and in its popup. It sends nothing about you or your list, and it does not install the new version by itself.
 
 **You have 1.2.2 or older?** It cannot update shops. Install the newest OpenCart.zip once: [step 4 of the guide](docs/install.md#4-updates).
 

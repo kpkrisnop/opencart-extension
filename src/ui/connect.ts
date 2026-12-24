@@ -160,10 +160,10 @@ export function connector(page: Page) {
         const before = await getConfig(list);
         key ??= before?.token;
         const token = typed.trim() || entered || before?.token || '';
-        const ws = await checkKey(token);
+        const about = await checkKey(token);
         if (mine !== now) return null;
         // Read again: Notion can take long, and a list may have been chosen or the key changed meanwhile, here or on another page.
-        const ok = await enterKey(list, token, ws, (c) => {
+        const ok = await enterKey(list, token, about, (c) => {
           if (mine !== now) return false;
           if (c?.token !== before?.token && c?.token !== token) throw new Error(c ? 'Another key was entered meanwhile. Press Connect again to use this one.' : 'Disconnected.');
           entered = c?.dataSourceId && c.token !== token ? token : undefined;
@@ -174,7 +174,7 @@ export function connector(page: Page) {
         if (!ok) return null;
         if (!entered) id = await idOf(token);
         await stored(false);
-        return mine === now && (await look(token, mine)) ? ws : null;
+        return mine === now && (await look(token, mine)) ? about.workspace : null;
       } catch (e) {
         if (mine !== now) return null;
         // This Connect cut a search off: the stored key is still there, so look again.

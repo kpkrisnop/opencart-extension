@@ -58,7 +58,20 @@
             <button id="update-shops" type="button" class="btn secondary" data-testid="update-shops">Update shops</button>
             <p id="shops-status" role="status" data-testid="shops-status"></p>
           </div>
-          <p class="help">New versions install by themselves, once a day. The check sends nothing about you or your list.</p>
+          <p class="help">New versions for shops install by themselves, once a day. The check sends nothing about you or your list.</p>
+        </div>
+      </section>
+      <section aria-labelledby="program-title">
+        <h2 id="program-title">OpenCart</h2>
+        <div>
+          <p>This is version <b id="version" data-testid="version"></b>.</p>
+          <div class="shops-line">
+            <button id="check-newest" type="button" class="btn secondary" data-testid="check-newest">Check for a new version</button>
+            <p id="newest-status" role="status" data-testid="newest-status"></p>
+          </div>
+          <p class="help">OpenCart also asks GitHub by itself, once a day, together with the check for shops. The check sends nothing about you or your list. It installs nothing: Chrome does not allow that.</p>
+          <a class="btn secondary newest" href="https://github.com/kpkrisnop/opencart-extension/releases/latest" target="_blank" rel="noopener noreferrer" aria-describedby="newest-help" data-testid="newest">Get the newest version</a>
+          <p id="newest-help" class="help">Opens GitHub. If the number there is higher than yours, click <b>OpenCart.zip</b> under <b>Assets</b>, then follow <a href="https://github.com/kpkrisnop/opencart-extension/blob/main/docs/install.md#4-updates" target="_blank" rel="noopener noreferrer" data-testid="how-to-update">the steps to update</a>. Your lists stay.</p>
         </div>
       </section>
       <p class="again"><a href="/welcome.html" data-testid="to-welcome">Show the first steps again</a></p>

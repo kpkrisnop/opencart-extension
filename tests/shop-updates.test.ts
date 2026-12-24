@@ -10,6 +10,7 @@ import { emptyExtracted } from '../src/lib/extracted';
 import { importItems } from '../src/lib/import';
 import { currentKey, productKey, toItem } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
+import { ASK_URL } from '../src/lib/newest';
 import { readIndex, SHOPS_URL, updateIfDue, updateShops, watchShops } from '../src/lib/shops';
 import { shopRows } from '../src/ui/shops';
 
@@ -222,12 +223,12 @@ describe('once a day', () => {
     expect(asked).not.toHaveBeenCalled();
     expect((await getShops()).at).toBeUndefined();
   });
-  it('the worker keeps one alarm, and the alarm starts the check', async () => {
+  it('the worker keeps one alarm, and the alarm starts both checks', async () => {
     publish({});
     watchShops();
     await vi.waitFor(async () => expect(await fakeBrowser.alarms.get('shops')).toMatchObject({ periodInMinutes: 60 }));
     await fakeBrowser.alarms.onAlarm.trigger({ name: 'shops', scheduledTime: 0, persistAcrossSessions: true });
-    await vi.waitFor(() => expect(names()).toEqual(['index.json']));
+    await vi.waitFor(() => expect(names().sort()).toEqual([ASK_URL, 'index.json']));
   });
 });
 

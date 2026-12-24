@@ -1,6 +1,6 @@
 import { setNotionColors } from '../lib/choices';
 import { getLists, locked, MAIN, type List, type ListId } from '../lib/lists';
-import { configKey, explain, getConfig, NotionError, notionFetch, settleClash, settleInLock, testToken, type NotionConfig } from './notion';
+import { configKey, explain, getConfig, NotionError, notionFetch, settleClash, settleInLock, testToken, type About, type NotionConfig } from './notion';
 
 // The Notion keys of this computer, each with a name. A list uses the key whose token is in its connection (`notion`, `notion:<list>`). The token
 // stays there too, so 1.6.1, 1.7.0 and a worker from before the update go on as they are. Whoever changes a key changes both in one write.
@@ -71,18 +71,20 @@ export async function overview(): Promise<{ keys: ShownKey[]; lists: ListUse[] }
   };
 }
 
-/** Asks Notion whether it accepts a key that was just typed. Gives the name of the workspace. */
-export async function checkKey(token: string): Promise<string> {
+/** Asks Notion whether it accepts a key that was just typed. Gives the names of its workspace and its connection. */
+export async function checkKey(token: string): Promise<About> {
   const refused = () => new Error('Notion does not accept this key. Check that you copied all of it, then paste it again.');
   if (!token) throw new Error('Paste the key first.');
   if (/[^!-~]/.test(token)) throw refused(); // such a text cannot even be sent
   return testToken(token).catch((e) => { throw e instanceof NotionError && e.status === 401 ? refused() : e; });
 }
 
-/** A key that Notion has accepted. Without a name it is called after its workspace. there: it was here already, and keeps its name. */
-export const addKey = (token: string, typed: string, workspace: string): Promise<{ key: ShownKey; there: boolean }> => locked('connect', async () => {
-  const { keys } = await settled(), old = keys.find((k) => k.token === token);
-  const key = old ? { ...old, workspace, draft: undefined } : made(token, typed.trim() ? checkName(typed, keys) : free(workspace, keys), workspace);
+/** What a key without a typed name is called: as its connection in Notion, else as its workspace. */
+const given = ({ name, workspace }: About, keys: NotionKey[]) => free(cleaned(name) || workspace, keys);
+/** A key that Notion has accepted. there: it was here already, and keeps its name. */
+export const addKey = (token: string, typed: string, about: About): Promise<{ key: ShownKey; there: boolean }> => locked('connect', async () => {
+  const { keys } = await settled(), old = keys.find((k) => k.token === token), { workspace } = about;
+  const key = old ? { ...old, workspace, draft: undefined } : made(token, typed.trim() ? checkName(typed, keys) : given(about, keys), workspace);
   await browser.storage.local.set({ [KEYS]: old ? keys.map((k) => (k === old ? key : k)) : [...keys, key] });
   return { key: { id: key.id, name: key.name, workspace }, there: !!old };
 });
@@ -99,7 +101,7 @@ export const KEY_GONE = 'This key is no longer on this computer.';
 export async function learnWorkspaces(): Promise<void> {
   for (const { id, workspace, token } of (await state()).keys) {
     if (workspace) continue;
-    const name = await testToken(token).catch(() => '');
+    const name = await testToken(token).then((a) => a.workspace, () => '');
     if (name) await locked('connect', async () => {
       const { keys } = await settled();
       if (keys.some((k) => k.id === id && k.token === token)) await browser.storage.local.set({ [KEYS]: keys.map((k) => (k.id === id ? { ...k, workspace: name } : k)) });
@@ -112,13 +114,13 @@ const withoutUnused = (keys: NotionKey[], used: (string | undefined)[]) => keys.
 
 /** The key of the first steps, for a list that has no database yet. draft: it goes again when the person goes on without it, or enters another one.
  *  ok: looks at the connection as it is now, and can refuse. Everything in one write. */
-export const enterKey = (list: ListId, token: string, workspace: string, ok: (c: NotionConfig | undefined) => boolean): Promise<boolean> => locked('connect', async () => {
+export const enterKey = (list: ListId, token: string, about: About, ok: (c: NotionConfig | undefined) => boolean): Promise<boolean> => locked('connect', async () => {
   const { keys, lists } = await settled(), c = lists.find((l) => l.id === list)?.config;
   if (!ok(c)) return false;
   const takes = c?.token !== token && !c?.dataSourceId;
   const rest = withoutUnused(keys, [token, ...lists.map((l) => (l.id === list && takes ? token : l.config?.token))]), there = rest.some((k) => k.token === token);
   await browser.storage.local.set({
-    ...((!there || rest.length < keys.length) && { [KEYS]: there ? rest : [...rest, { ...made(token, free(workspace, rest), workspace), draft: true }] }),
+    ...((!there || rest.length < keys.length) && { [KEYS]: there ? rest : [...rest, { ...made(token, given(about, rest), about.workspace), draft: true }] }),
     ...(takes && { [configKey(list)]: { token, draft: true } satisfies NotionConfig }),
   });
   return true;
@@ -155,7 +157,7 @@ export async function replaceKey(id: string, typed: string, wanted = () => true)
     if (other) throw new Error(other.id === id ? 'This is the key that is in use already.' : `This key is already here, under the name "${other.name}".`);
   };
   taken(before.keys);
-  const workspace = await checkKey(token), opens = new Set<string>();
+  const { workspace } = await checkKey(token), opens = new Set<string>();
   for (;;) {
     const closed: string[] = [];
     for (const { config } of shared(await state(), old.token)) {

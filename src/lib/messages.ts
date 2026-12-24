@@ -13,6 +13,8 @@ export type Message =
   | { type: 'remove-list'; list: ListId; told: Goes }
   | { type: 'move'; key: string; order: MoveOrder }
   | { type: 'update-shops' }
+  /** Look for a newer OpenCart now. Answered with true. */
+  | { type: 'check-newest' }
   /** Answered with the build id. 1.6.1 answers null. */
   | { type: 'version' }
   /** From the worker to all pages: a page with unsaved changes to one of these answers with the name of the item. */

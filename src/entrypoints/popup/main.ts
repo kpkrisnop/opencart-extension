@@ -18,6 +18,7 @@ import { mountMoveNotes, movedText, offerUndo, takeBack, transfer } from '@/ui/m
 import { picker } from '@/ui/picker';
 import { facets, money, moneyParts, siteName, STATUS_LABEL } from '@/ui/logic';
 import { followCart, followVariants, onlyAddressChanged, pageMark, sameProduct, type RowEdit, type VariantRow } from './follow';
+import { mountNewestLine } from '@/ui/newest';
 import { mountUpdate } from '@/ui/update';
 
 /** The list that saves go to, and whose tags and projects are offered. Only this popup changes it: what another window does with the lists never does. */
@@ -680,3 +681,4 @@ function useList(to: List) {
 })();
 mountMoveNotes();
 mountUpdate();
+mountNewestLine(document.getElementById('where')!);

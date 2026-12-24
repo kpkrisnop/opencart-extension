@@ -45,11 +45,13 @@ OpenCart never buys or pays for anything. You always do that yourself in the sho
 
 **Shops:** when a shop changes its website, the fix arrives by itself, once a day while Chrome is open. You do not download anything. To get it now, open **Settings** and click **Update shops**.
 
-**The program:** you need a new **OpenCart.zip** only when OpenCart itself changes. Version 1.2.2 and older cannot update shops, so everyone who has one does this once. The version is on the OpenCart card at `chrome://extensions`.
+**The program:** you need a new **OpenCart.zip** only when OpenCart itself changes. OpenCart looks for a new version once a day. When there is one, a note above the list says so, for example **OpenCart 1.9.0 is out**. Click **Get it** and do the steps below. **Later** hides the note until the next version. To look now, open **Settings** and click **Check for a new version** at the bottom. The check sends nothing about you or your list.
 
-1. Download the new **OpenCart.zip** from [Releases](https://github.com/kpkrisnop/opencart-extension/releases) and unzip it.
+Your version is at the bottom of **Settings** too. Not there? Then you have 1.8.1 or older, which does not tell you about new versions: do the steps below once.
+
+1. Download the new **OpenCart.zip** from [the newest version](https://github.com/kpkrisnop/opencart-extension/releases/latest), if you have not yet, and unzip it.
 2. Put the new **OpenCart** folder in the same place as the old one and choose **Replace**.
-3. Open `chrome://extensions` and click the round arrow on the OpenCart card.
+3. Right after that, open `chrome://extensions` and click the round arrow (**Reload**) on the OpenCart card. Starting Chrome again is not enough. If you forget it, OpenCart shows **Update is ready**: click **Restart OpenCart** there.
 
 Your name, the key and the list stay. If you never entered a name, OpenCart asks for it before you save the next item. Do not click **Remove**: then you have to do step 2 again.
 

@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { AdapterSchema, SiteSchema, VersionSchema } from './adapter-schema';
 import { bundled, getShops, newest, SHOPS_KEY, type ShopProblem, type ShopsState } from './adapters';
+import { Broken, dayPassed, download } from './daily';
+import { checkNewestIfDue } from './newest';
 
 // Newer adapters, downloaded by the background worker from the public repository. Nothing about the user is sent.
 
 export const SHOPS_URL = 'https://raw.githubusercontent.com/kpkrisnop/opencart-extension/main/adapters/';
-const TIMEOUT_MS = 15_000, MAX_BYTES = 200_000, DAY_MS = 24 * 60 * 60_000, ALARM = 'shops';
+const ALARM = 'shops';
 
 /** One line of adapters/index.json. The file name goes into an address, so it is checked strictly. */
 const EntrySchema = z.object({
@@ -14,21 +16,6 @@ const EntrySchema = z.object({
   version: VersionSchema,
 });
 type Entry = z.infer<typeof EntrySchema>;
-
-/** The file arrived, but cannot be used. Any other error means it did not arrive. */
-class Broken extends Error {}
-
-async function download(file: string): Promise<unknown> {
-  const res = await fetch(SHOPS_URL + file, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-  const reader = res.body.getReader(), utf8 = new TextDecoder();
-  let text = '', size = 0;
-  for (let part = await reader.read(); !part.done; part = await reader.read()) {
-    if ((size += part.value.byteLength) > MAX_BYTES) { reader.cancel().catch(() => {}); throw new Broken('too large'); }
-    text += utf8.decode(part.value, { stream: true });
-  }
-  try { return JSON.parse(text + utf8.decode()); } catch { throw new Broken('not JSON'); }
-}
 
 /** The lines that can be read; one bad line does not stop the others. */
 export function readIndex(json: any): { entries: Entry[]; bad: number } {
@@ -49,7 +36,7 @@ async function check(again: boolean): Promise<void> {
   const before = await getShops();
   const save = (st: ShopsState) => browser.storage.local.set({ [SHOPS_KEY]: { ...st, at: Date.now() } });
   let index: ReturnType<typeof readIndex>;
-  try { index = readIndex(await download('index.json')); } catch (e) {
+  try { index = readIndex(await download(SHOPS_URL + 'index.json')); } catch (e) {
     const broken = e instanceof Broken; // not reached: "full" stays old, so the next alarm tries again
     return save({ ...before, ...(broken && { full: Date.now() }), result: `${broken ? 'The list of shop updates could not be read.' : 'Could not reach the shop updates. Check the internet connection.'} OpenCart tries again by itself and keeps working with the versions shown here.` });
   }
@@ -61,7 +48,7 @@ async function check(again: boolean): Promise<void> {
     const known = before.problems[e.site];
     if (again && known?.version === e.version && !passes(known)) return refuse(known.why);
     try {
-      const json: any = await download(e.file);
+      const json: any = await download(SHOPS_URL + e.file);
       if (json?.site !== e.site || !VersionSchema.safeParse(json.version).success) return refuse('broken');
       if (json.version !== e.version) return refuse('late');
       const r = AdapterSchema.safeParse(json, { reportInput: true });
@@ -91,15 +78,19 @@ export const updateShops = (again = false): Promise<void> => (running ??= check(
 /** Called by the hourly alarm: the daily check, or a second try for what was not there yet. Offline it waits for the next alarm. */
 export async function updateIfDue(): Promise<void> {
   if (navigator.onLine === false) return;
-  const st = await getShops(), age = Date.now() - (st.full ?? 0);
-  const daily = age < 0 || age >= DAY_MS; // below 0: the clock was set back
+  const st = await getShops(), daily = dayPassed(st.full);
   if (daily || Object.values(st.problems).some(passes)) await updateShops(!daily);
 }
 
-/** Chrome drops alarms at times, so each start of the worker makes sure there is one. It rings every hour and mostly does nothing; that way a check missed while Chrome was closed is made up soon. */
+/** Chrome drops alarms at times, so each start of the worker makes sure there is one. It rings every hour and mostly does nothing; that way a check missed while Chrome was closed is made up soon.
+ *  The check for a newer OpenCart uses it too. The two run side by side, and neither waits for the other or stops it. */
 export function watchShops() {
   const ensure = async () => { if (!(await browser.alarms.get(ALARM))) await browser.alarms.create(ALARM, { delayInMinutes: 1, periodInMinutes: 60 }); };
-  browser.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) updateIfDue().catch((e) => console.error('OpenCart: shop updates', e)); });
+  browser.alarms.onAlarm.addListener((a) => {
+    if (a.name !== ALARM) return;
+    updateIfDue().catch((e) => console.error('OpenCart: shop updates', e));
+    checkNewestIfDue().catch((e) => console.error('OpenCart: newest version', e));
+  });
   // Only to start the worker when Chrome starts.
   browser.runtime.onStartup.addListener(() => { ensure(); });
   ensure();

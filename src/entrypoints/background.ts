@@ -2,6 +2,7 @@ import { BUILD_ID, RESTART_TRIED } from '@/lib/build';
 import { dbOf } from '@/lib/db';
 import { known, MAIN } from '@/lib/lists';
 import type { Message } from '@/lib/messages';
+import { checkNewest } from '@/lib/newest';
 import { openItems, watchTabsForOverlay } from '@/lib/open-tabs';
 import { updateShops, watchShops } from '@/lib/shops';
 import { settleKeys } from '@/sinks/keys';
@@ -29,6 +30,7 @@ export default defineBackground(() => {
       if (msg.type === 'remove-list') return settleKeys().then(async () => ({ removed: await removeList(msg.list, msg.told) })); // its key stays, under Notion keys
       if (msg.type === 'version') return BUILD_ID;
       if (msg.type === 'update-shops') return updateShops();
+      if (msg.type === 'check-newest') return checkNewest().then(() => true);
       if (msg.type === 'open-items') return openItems((await dbOf(await known(msg.list ?? MAIN)).items.bulkGet(msg.ids)).filter((x) => !!x), msg.how, msg.how && sender.tab);
     })().then(reply, (e) => reply({ error: String(e) }));
     return true; // async reply

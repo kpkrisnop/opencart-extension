@@ -160,7 +160,7 @@ export class NotionSim {
   private run(method: string, path: string, body: any): unknown {
     const [route, params] = path.split('?') as [string, string?];
     const [, kind, id, sub] = route.split('/');
-    if (route === '/users/me') return { object: 'user', type: 'bot', bot: { workspace_name: 'Test space' } };
+    if (route === '/users/me') return { object: 'user', type: 'bot', name: 'Shop key', bot: { workspace_name: 'Test space' } };
     if (route === '/search') {
       // Every row of a database is a page too. The order is not documented, so the worst is assumed: rows first.
       const all: any[] = !this.shared ? [] : body.filter.value === 'data_source' ? [...this.sources.values()].filter((s) => this.opens(s.id)).map((s) => this.showSource(s))

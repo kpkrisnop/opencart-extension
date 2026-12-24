@@ -90,12 +90,15 @@ describe('connections from before keys had names', () => {
 describe('adding and naming', () => {
   it('a new key, one that is here, one that is refused, and one that cannot be sent', async () => {
     const x = await computer(old());
-    expect(await go(x.m.checkKey(K3))).toBe('Test space');
-    expect(await x.m.addKey(K3, '  Dad   and I ', 'Test space')).toMatchObject({ key: { name: 'Dad and I' }, there: false });
-    expect(await x.m.addKey(K1, 'Other', 'Test space')).toMatchObject({ key: { name: 'Company', workspace: 'Test space' }, there: true });
-    await expect(x.m.addKey('new', 'dad and i', '')).rejects.toThrow('There is already a key called "dad and i".');
-    expect((await x.m.addKey('new', '', 'Test space')).key.name).toBe('Test space');
-    expect((await x.m.addKey('new2', '', 'Test space')).key.name).toBe('Test space 2');
+    const about = { workspace: 'Test space', name: 'Shop key' };
+    expect(await go(x.m.checkKey(K3))).toEqual(about);
+    expect(await x.m.addKey(K3, '  Dad   and I ', about)).toMatchObject({ key: { name: 'Dad and I' }, there: false });
+    expect(await x.m.addKey(K1, 'Other', about)).toMatchObject({ key: { name: 'Company', workspace: 'Test space' }, there: true });
+    await expect(x.m.addKey('new', 'dad and i', { workspace: '', name: '' })).rejects.toThrow('There is already a key called "dad and i".');
+    // Called as its connection in Notion; the workspace only when Notion gives no name.
+    expect((await x.m.addKey('new', '', about)).key).toMatchObject({ name: 'Shop key', workspace: 'Test space' });
+    expect((await x.m.addKey('new2', ' ', about)).key.name).toBe('Shop key 2');
+    expect((await x.m.addKey('new3', '', { ...about, name: ' ' })).key.name).toBe('Test space');
     await expect(go(x.m.checkKey('wrong'))).rejects.toThrow('Notion does not accept this key.');
     notion.calls.length = 0;
     await expect(x.m.checkKey('กุญแจ')).rejects.toThrow('Notion does not accept this key.');
@@ -104,7 +107,7 @@ describe('adding and naming', () => {
   });
   it('what Settings gets to show has no key in it', async () => {
     const x = await computer(old());
-    expect(JSON.stringify([await x.m.overview(), await x.m.addKey(K3, '', 'W')])).not.toContain('test_key');
+    expect(JSON.stringify([await x.m.overview(), await x.m.addKey(K3, '', { workspace: 'W', name: '' })])).not.toContain('test_key');
   });
   it('renaming keeps the id; an empty or taken name is refused', async () => {
     const x = await computer(old());
@@ -216,23 +219,23 @@ describe('removing', () => {
 describe('a key of the first steps', () => {
   it('goes with "Only on this computer", unless it was here before or is used by now', async () => {
     const x = await computer();
-    const enter = () => x.m.enterKey(x.m.MAIN, K1, 'Home space', () => true);
+    const enter = () => x.m.enterKey(x.m.MAIN, K1, { workspace: 'Home space', name: '' }, () => true);
     expect(await enter()).toBe(true);
     expect([keys(x)[0], x.stored.get('notion')]).toMatchObject([{ name: 'Home space', draft: true }, { token: K1, draft: true }]);
     await x.m.dropDraft(x.m.MAIN);
     expect([keys(x), x.stored.get('notion')]).toEqual([[], undefined]);
-    await x.m.addKey(K1, 'Mine', 'Home space');
+    await x.m.addKey(K1, 'Mine', { workspace: 'Home space', name: '' });
     await enter();
     await x.m.dropDraft(x.m.MAIN);
     expect([keys(x).map((k) => k.name), x.stored.get('notion')]).toEqual([['Mine'], undefined]);
     // Used: from then on it is a key like any other.
     const y = await computer();
-    await y.m.enterKey(y.m.MAIN, K1, 'Home space', () => true);
+    await y.m.enterKey(y.m.MAIN, K1, { workspace: 'Home space', name: '' }, () => true);
     expect(await y.m.keepKey(K1)).toBe(true);
     expect(keys(y)[0]!.draft).toBeUndefined();
     expect(await y.m.keepKey('gone')).toBe(false);
   });
-  const enter = (x: Computer, token: string) => x.m.enterKey(x.m.MAIN, token, 'W', () => true);
+  const enter = (x: Computer, token: string) => x.m.enterKey(x.m.MAIN, token, { workspace: 'W', name: '' }, () => true);
   it('another key after it takes its place: the first one is gone in the same write, also when the second is used', async () => {
     const x = await computer(), set = x.local.set, writes: string[][] = [];
     await enter(x, K1);
@@ -245,7 +248,7 @@ describe('a key of the first steps', () => {
   });
   it('going on without a key takes every unused one of the first steps, also on a list that is connected, and no other', async () => {
     const x = await computer({ notion: at(K1, a, 'Office') });
-    await x.m.addKey(K3, 'Mine', 'W');
+    await x.m.addKey(K3, 'Mine', { workspace: 'W', name: '' });
     await enter(x, K2); // only looked at
     expect(x.stored.get('notion')).toEqual(at(K1, a, 'Office'));
     await x.m.dropDraft(x.m.MAIN);
