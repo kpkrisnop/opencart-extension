@@ -189,6 +189,9 @@ export interface Row {
   sent?: Sent;
   /** Columns where Notion got a newer value that was not taken, because of an edit made here. When that is taken back, theirs counts. */
   missed?: string[];
+  /** The line was deleted here, and OpenCart put the page in the trash at this time. So Undo may take it out. Never for a page that someone else put there:
+   *  an item that comes back in another way, such as an import, would go again with it. */
+  trashed?: number;
 }
 export interface Sent { at: string; keys: Record<string, string>; /** Notion was busy: the status was certainly not saved. */ refused?: true }
 /** After this, a change whose answer never came is not expected to appear in Notion any more. */

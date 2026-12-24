@@ -62,6 +62,6 @@ it('the list shows who added a line, the state of the sync and its errors, and a
   expect(q('bulk').textContent).toContain('trash in Notion');
   q('confirm-delete').click();
   await until(async () => (await db.deleted.toArray()).length);
-  expect(await db.deleted.toArray()).toEqual([{ ds: 'ds', id: it.id }]);
+  expect(await db.deleted.where('ds').equals('ds').toArray()).toEqual([{ ds: 'ds', id: it.id }]);
   expect(await db.items.count()).toBe(0);
 });

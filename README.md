@@ -2,7 +2,7 @@
 
 Save products from any shop into your shopping list: name, price, variants, quantity, store, details and picture. Works on product pages and whole carts. Add tags, projects and notes, and share a list between several computers through your own Notion database. You can keep several separate lists, for example company and private; each is shared only with the people who have its key.
 
-Sort a list by price, name, date or who added the item. Tick items to move or copy them to another list: a line that is the same there in every detail is combined with it, a move adds the quantity, and **Undo** takes it all back. In Settings each Notion key has a name and shows which lists use it.
+Sort a list by price, name, date or who added the item. Tick items to move or copy them to another list: a line that is the same there in every detail is combined with it, a move adds the quantity, and **Undo** takes it all back. A delete has **Undo** too. In Settings each Notion key has a name and shows which lists use it.
 
 ![Demo: OpenCart reads a product page and saves a lamp to the blue list Company. There the items are sorted by price, and the lamp and a speaker are moved to the purple list Private, with Undo in the message. The lamp was on that list already, so its line now has the quantity of both. Its button opens the shop again, with a card that says what was saved](docs/demo.gif)
 

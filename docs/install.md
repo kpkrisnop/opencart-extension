@@ -37,7 +37,7 @@ To change your name or the shared list later: click the OpenCart button, then **
 
 OpenCart never buys or pays for anything. You always do that yourself in the shop.
 
-**Delete removes the item for everyone.** For something you bought, use **Bought** instead.
+**Delete removes the item for everyone.** For something you bought, use **Bought** instead. Deleted by mistake? Click **Undo** in the message at the bottom. It is there for about 10 seconds.
 
 **More than one list?** Skip this if you got one key. You see only the lists whose key you have. For another one, open **Settings**, click **Add a list**, type its name and click **Add**. Below it, click **Add a key**, paste its key and click **Add key**. Then choose the list under **Database** and click **Connect to "…"**. Click the name at the top of the list to change to the other one. Before you save, look at the button: it says which list the item goes to. More: [notion.md](notion.md#several-lists-on-one-computer).
 

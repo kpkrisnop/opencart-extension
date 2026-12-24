@@ -44,7 +44,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
       return {
         db: own,
         saveItems: (items: Item[], answers: Parameters<typeof db.saveItems>[1] = {}) => db.saveItems(items, answers, own),
-        deleteItems: (ids: string[], ds?: string | null) => db.deleteItems(ids, ds, own),
+        deleteItems: (ids: string[], ds?: string | null, by?: string) => db.deleteItems(ids, ds, own, by),
         importItems: (text: string) => files.importItems(text, own),
         countUnnamed: () => names.countUnnamed(list),
         nameItems: (name: string) => names.nameItems(name, list),
@@ -87,6 +87,8 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
       },
       save: async (...items: Item[]) => { await own().db.items.bulkPut(items); return () => own().requestSync({ ids: items.map((i) => i.id) }); },
       remove: async (...ids: string[]) => own().deleteItems(ids, (await own().getConfig())?.dataSourceId),
+      /** As the page does it. Gives the mark for Undo. */
+      del: async (...ids: string[]) => { const by = 'del' + Math.random(), cfg = await own().getConfig(); await own().deleteItems(ids, cfg?.token ? cfg.dataSourceId : null, by); return by; },
       /** Opening the list, or Refresh. */
       open: () => own().requestSync({ full: true }),
     };

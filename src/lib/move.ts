@@ -1,7 +1,7 @@
 import { getConfig, settleClash } from '../sinks/notion';
 import { alike } from '../sinks/rows';
 import { queue } from '../sinks/sync';
-import { dbOf, type OpenCartDB } from './db';
+import { dbOf, KEEP_MS, REMOVED, type OpenCartDB } from './db';
 import { known, locked, type ListId } from './lists';
 import { combine, sameInfo } from './merge';
 import { noteImported } from './names';
@@ -32,8 +32,6 @@ export interface Arrival {
 const arrivals = (from: ListId, copy: boolean) => (copy ? 'copied:' : 'moved:') + from;
 /** At most so many items in one step. */
 const AT_ONCE = 50;
-/** Undo is offered for seconds. What is older is deleted with the next move. */
-const KEEP_MS = 60 * 60_000;
 
 export interface Moved {
   /** The ids on the list where the items are now. One id can be there twice, when two items were combined with the same line. */
@@ -46,6 +44,8 @@ export interface Moved {
   open?: string;
   /** For undoMove. Empty: it cannot be undone. */
   by: string;
+  /** Undo: so many lines went from the target only on this computer, because it is not connected now. Their rows are still in its Notion database. */
+  stay?: number;
 }
 type Unsaved = (ids: string[]) => Promise<string | undefined>;
 
@@ -55,7 +55,7 @@ const target = async (list: ListId) => { const c = await getConfig(list); return
 /** Delete a line inside a transaction, with the note that takes its row out of Notion. */
 async function drop(db: OpenCartDB, id: string, ds: string | undefined) {
   await db.items.delete(id);
-  if (ds) await db.deleted.put({ ds, id });
+  if (ds && !(await db.deleted.get([ds, id]))) await db.deleted.put({ ds, id }); // else: asked for already, and "sent" must stay
 }
 
 /** Items that a move put on the target and that may still be on the source. */
@@ -172,11 +172,45 @@ export const moveItems = (from: ListId, to: ListId, ids: string[], { copy = fals
   return out;
 }));
 
+/** Items come back on their list as they were, however far the sync got. The item keeps its row, and what is known about it, so an edit that was not
+ *  sent yet stays one, and what others changed is seen. When the row was asked to go, the note stays: the sync then takes it out of the trash.
+ *  Queued first, for an item whose row is not known: then what is newer here counts, whenever the next sync succeeds. More: runs in the same step. */
+async function putBack(db: OpenCartDB, list: ListId, items: Item[], more?: () => Promise<unknown>) {
+  const ids = new Set(items.map((it) => it.id));
+  await queue(list, [...ids]);
+  await db.transaction('rw', db.items, db.deleted, async () => {
+    const there = await db.items.bulkGet(items.map((it) => it.id));
+    for (const [i, it] of items.entries()) {
+      const here = there[i];
+      if (!here || (more && alike(here, it))) await db.items.put(it);
+      else if (more) await db.items.put(combine(here, it, false, now())); // back from Notion meanwhile, with changes but without its price history
+    }
+    // Of any Notion database: the list can have been disconnected meanwhile.
+    await db.deleted.filter((d) => ids.has(d.id) && !d.sent && !d.arrival && !d.undo).delete();
+    await more?.();
+  });
+}
+
+const removed = (db: OpenCartDB, by: string) => db.deleted.where('ds').equals(REMOVED).filter((d) => d.undo!.by === by).toArray();
+/** Take a delete back, but not what someone else had deleted in Notion before. The notes stay until endUndo, so an interrupted Undo still knows what it was about. */
+export const undoDelete = (list: ListId, by: string): Promise<void> => settleClash().then(() => locked('items', async () => {
+  const db = dbOf(await known(list)), notes = (await removed(db, by)).filter((d) => !d.undo!.back && !d.undo!.theirs);
+  if (notes.length) await putBack(db, list, notes.map((d) => d.undo!.was), () => db.deleted.bulkPut(notes.map((d) => ({ ...d, undo: { ...d.undo!, back: true as const } }))));
+}));
+/** After a look at Notion, or without one (looked: false): what is back, and what went again because someone else deleted it. One that was deleted here once more has another mark and is neither. */
+export async function endUndo(list: ListId, by: string, looked: boolean): Promise<Moved> {
+  const db = dbOf(await known(list));
+  return db.transaction('rw', db.items, db.deleted, async () => {
+    const notes = await removed(db, by), there = await db.items.bulkGet(notes.map((d) => d.id)), done = notes.filter((_, i) => there[i]).map((d) => d.id);
+    // The others stay for an hour: they still have to be said when the worker stops now. So do all when nobody has looked yet.
+    if (looked) await db.deleted.bulkDelete(done.map((id) => [REMOVED, id] as [string, string]));
+    return { done, left: notes.filter((_, i) => !there[i]).map((d) => d.undo!.was), combined: 0, by };
+  });
+}
+
 /** Take a move or copy back: the items on the source as they were, and the target as it was before. The source is written first, for the same
  *  reason as above. Only for lines that are still as the move left them: what someone changed there since stays, and is given back in "left".
- *  It does not matter how far the sync got. While the old row was not asked to go, the item keeps it, and what is known about it, so that an edit
- *  not sent yet stays one. After that the item is one without a row: the sync looks for it, and makes a new one. The row can still be there, when
- *  Notion was busy. So the item is queued first: then what is newer here counts, whenever the next sync succeeds. */
+ *  How far the sync got does not matter, see putBack. */
 export const undoMove = (from: ListId, to: ListId, by: string, unsaved?: Unsaved): Promise<Moved> => settleClash().then(() => locked('items', async () => {
   const src = dbOf(await known(from)), dst = dbOf(await known(to)), out: Moved = { done: [], combined: 0, left: [], by };
   // The last step first: two items can have been combined with one line.
@@ -193,21 +227,16 @@ export const undoMove = (from: ListId, to: ListId, by: string, unsaved?: Unsaved
     if (a.before) lines.set(a.line, a.before); else lines.delete(a.line);
     return true;
   });
-  if (dsFrom) await queue(from, good.flatMap(({ a, copy }) => (copy ? [] : [a.was.id])));
-  await src.transaction('rw', src.items, src.deleted, async () => {
-    for (const { a, copy } of good) {
-      if (copy || (await src.items.get(a.was.id))) continue;
-      await src.items.put(a.was);
-      if (dsFrom && !(await src.deleted.get([dsFrom, a.was.id]))?.sent) await src.deleted.delete([dsFrom, a.was.id]);
-    }
-  });
-  const undone = new Set<Arrival>();
+  await putBack(src, from, good.flatMap(({ a, copy }) => (copy ? [] : [a.was])));
+  const undone = new Set<Arrival>(), inNotion = new Set(dsTo ? [] : (await dst.rows.toCollection().primaryKeys()).map(([, id]) => id));
   await dst.transaction('rw', dst.items, dst.deleted, async () => {
     for (const { a, at } of good) {
       const line = await dst.items.get(a.line);
       if (!line || !alike(line, a.after)) continue; // changed since the look above
-      if (!a.before) await drop(dst, a.line, dsTo);
-      else if (text(a.before) !== text(a.after)) await dst.items.put({ ...a.before, updatedAt: now() }); // a change like any other, for the sync
+      if (!a.before) {
+        await drop(dst, a.line, dsTo);
+        if (inNotion.has(a.line)) out.stay = (out.stay ?? 0) + 1;
+      } else if (text(a.before) !== text(a.after)) await dst.items.put({ ...a.before, updatedAt: now() }); // a change like any other, for the sync
       await dst.deleted.delete(at);
       undone.add(a);
       out.done.push(a.was.id);

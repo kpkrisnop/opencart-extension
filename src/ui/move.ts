@@ -1,6 +1,6 @@
 import './update.css';
 import { dbOf } from '../lib/db';
-import type { List } from '../lib/lists';
+import { getList, type List } from '../lib/lists';
 import { send, workerIsOld, type Message } from '../lib/messages';
 import type { Moved } from '../lib/move';
 import { carryOut, mark, ORDER, orders, some, type MoveOrder, type MoveReply, type Order } from '../sinks/transfer';
@@ -80,17 +80,22 @@ export function movedText({ done, combined, left }: Moved, to: List, copy: boole
   return [...(done.length ? [`${copy ? 'Copied' : 'Moved'} ${done.length} to ${to.name}${combined ? `, ${combined} combined` : ''}.`] : []),
     ...(left.length ? [`${some(left)} changed on both lists after a move was interrupted. Look at both before you move ${them(left.length)} again.`] : [])].join(' ');
 }
-/** Take a move or copy back, and what to say about it. again: Undo can be tried again. ids: what is back. stay: this has to be read. */
+/** Take a move, a copy or a delete back, and what to say about it. A delete: from and to are the same list. again: Undo can be tried again. ids: what is back. stay: this has to be read. */
 export async function takeBack(from: List, to: List, by: string, copy: boolean): Promise<{ text: string; ids: string[]; again?: boolean; stay?: boolean; ended?: Promise<void> }> {
   try {
-    const { done, left, open, late } = await transfer(from, to, [], { undo: by }), n = done.length;
+    const { done, left, open, late, stay } = await transfer(from, to, [], { undo: by }), n = done.length, deleted = from.id === to.id;
     if (open) return { text: `Save or cancel your changes to "${open}" on ${to.name} first. Nothing was undone.`, ids: [], again: true, stay: true };
     if (late) return { text: late.text, ids: [], stay: true, ended: late.ended };
     if (!n && !left.length) return { text: 'There is nothing left to undo.', ids: [] };
-    return { ids: copy ? [] : done, stay: !!left.length, text: [
-      ...(n ? [copy ? `Undone. ${n === 1 ? 'The copy is' : `${n} copies are`} no longer on ${to.name}.` : `Undone. ${n} ${n === 1 ? 'is' : 'are'} back on ${from.name}.`] : []),
-      ...(left.length ? [`Not undone: ${some(left)} changed or removed on ${to.name} meanwhile.`] : [])].join(' ') };
-  } catch (e) { return { text: 'Could not undo: ' + ((e as Error).message ?? e) + ' Nothing is lost. Try again.', ids: [], again: true, stay: true }; }
+    return { ids: copy ? [] : done, stay: !!left.length || !!stay, text: [
+      ...(n ? [deleted ? `Undone. ${n} ${n === 1 ? 'is' : 'are'} back.` : copy ? `Undone. ${n === 1 ? 'The copy is' : `${n} copies are`} no longer on ${to.name}.` : `Undone. ${n} ${n === 1 ? 'is' : 'are'} back on ${from.name}.`] : []),
+      ...(left.length ? [`Not undone: ${some(left)} ${deleted ? 'deleted in Notion' : `changed or removed on ${to.name}`} meanwhile.`] : []),
+      ...(stay ? [`${to.name} is not connected to Notion now. If you connect it to the same database again, ${stay === 1 ? 'the item comes' : `${stay} items come`} back there too. Delete ${them(stay)} there then.`] : [])].join(' ') };
+  } catch (e) {
+    // Nothing can be tried again then, and what was moved there went with the list.
+    if (!(await getList(to.id))) return { text: `Could not undo: the list "${to.name}" was removed from this computer, with the items on it.`, ids: [], stay: true };
+    return { text: 'Could not undo: ' + ((e as Error).message ?? e) + ' Nothing is lost. Try again.', ids: [], again: true, stay: true };
+  }
 }
 const UNDO_MS = 10_000;
 /** A message with Undo in it, for about 10 seconds, and longer while the pointer or the focus is on it. end: what is shown after that. */

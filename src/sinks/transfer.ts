@@ -1,13 +1,13 @@
 import { dbOf } from '../lib/db';
 import { getList, getLists, known, type ListId } from '../lib/lists';
 import type { Message } from '../lib/messages';
-import { moveItems, underway, undoMove, type Moved } from '../lib/move';
+import { moveItems, endUndo, underway, undoDelete, undoMove, type Moved } from '../lib/move';
 import { explain } from './notion';
 import { requestSync, type SyncRequest } from './sync';
 
 // "Move to…" as the worker does it: it goes on when the window that asked is closed, and nobody is left believing in a move that did not happen.
 
-export interface MoveOrder { from: ListId; to: ListId; ids: string[]; copy?: boolean; /** Saved here a moment ago: nobody can have changed it in Notion. */ fresh?: boolean; /** Take this move back, instead of one. Then there are no ids. */ undo?: string }
+export interface MoveOrder { from: ListId; to: ListId; ids: string[]; copy?: boolean; /** Saved here a moment ago: nobody can have changed it in Notion. */ fresh?: boolean; /** Take this move back, instead of one. Then there are no ids. When from and to are the same list, it was a delete. */ undo?: string }
 /** In extension storage until the move has ended and someone was told what did not go. Then with what to say. */
 export interface Order extends MoveOrder { said?: { title: string; text: string; /** The list to look at, when it is not the source. */ list?: ListId } }
 export const ORDER = 'moveOrder:';
@@ -25,6 +25,12 @@ async function meets(from: ListId, to: ListId, ids: string[]): Promise<boolean> 
 /** The move with all that belongs to it. by: its mark, the same when it goes on. unsaved: asked last, right before the move. Gives the name of an item that is being edited. */
 export async function carryOut({ from, to, ids, copy, fresh, undo }: MoveOrder, by: string, sync: (list: ListId, req: SyncRequest) => Promise<unknown>, unsaved: (list: ListId, ids: string[]) => Promise<string | undefined>): Promise<Moved> {
   const ask = (list: ListId, req: SyncRequest) => sync(list, req).catch(() => {});
+  if (undo && from === to) {
+    await undoDelete(from, undo);
+    // Only Notion knows whether someone else deleted one of them too. Then it goes again with this, and that has to be said.
+    const looked = await Promise.race([ask(from, { full: true }).then(() => true), sleep(READ_MS)]);
+    return endUndo(from, undo, !!looked);
+  }
   if (undo) {
     // What someone changed there in Notion since the move must stay. No maxAge: the move itself has just read. Offline it goes on after this too.
     await Promise.race([ask(to, {}), sleep(READ_MS)]);
@@ -64,6 +70,7 @@ async function leaveNote(key: string, order: MoveOrder, { moved, error }: MoveRe
   if (!(await browser.storage.local.get(key))[key]) return;
   const say = async (title: string, text: string, list?: ListId) => { await browser.storage.local.set({ [key]: { ...order, said: { title, text, ...(list && { list }) } } satisfies Order }); await mark(); };
   const from = await getList(order.from), target = await getList(order.to), to = target?.name ?? 'the other list', n = order.ids.length;
+  if (order.undo && from && order.from === order.to) return say(moved ? `${some(moved.left)} not put back` : 'The delete was not undone', moved ? `${moved.left.length === 1 ? 'It was' : 'They were'} deleted in Notion meanwhile.` : error!, from.id);
   if (order.undo && from && target) return say(`The move to "${to}" was not undone${moved?.done.length ? ' completely' : ''}`,
     moved?.open ? `You were editing "${moved.open}". Save or cancel that first.` : moved ? `${some(moved.left)} changed or removed on "${to}" meanwhile, so nothing was undone there.` : error!, target.id);
   const left = from && !order.undo ? (await dbOf(from.id).items.bulkGet(order.ids)).filter((x) => !!x) : [];

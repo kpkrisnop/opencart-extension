@@ -16,8 +16,9 @@ export class OpenCartDB extends Dexie {
   itemsV1!: Table<any, string>;
   /** What was last seen in Notion, per data source and item. */
   rows!: Table<Row, [string, string]>;
-  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. With "arrival": what a move brought here, see move.ts. */
-  deleted!: Table<{ ds: string; id: string; sent?: true; arrival?: Arrival }, [string, string]>;
+  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. Two more kinds stand here, under names no
+   *  Notion database has: with "arrival" what a move brought here, see move.ts, and with "undo" what was deleted here, as it was. */
+  deleted!: Table<{ ds: string; id: string; sent?: true; arrival?: Arrival; undo?: { was: Item; by: string; at: number; /** Undo has put it back. */ back?: true; /** Someone else had deleted it in Notion before: it stays deleted. */ theirs?: true } }, [string, string]>;
   constructor(name: string) {
     super(name);
     this.list = name.startsWith('opencart-') ? (name.slice('opencart-'.length) as ListId) : MAIN;
@@ -84,11 +85,23 @@ browser.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && SHOPS_KEY in changes) loadAdapters().then(() => Promise.all([...open.values()].map(correctKeys))).catch((e) => console.error('OpenCart: product keys', e));
 });
 
-/** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost. */
-export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB): Promise<void> {
+/** Undo is offered for seconds. What it needs is deleted with the next move or delete after this. */
+export const KEEP_MS = 60 * 60_000;
+export const REMOVED = 'removed';
+/** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost.
+ *  by: the mark of this delete, for undoDelete. Gives how many there were: another window can have been faster. */
+export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB, by = ''): Promise<number> {
   return database.transaction('rw', database.items, database.deleted, async () => {
-    await database.items.bulkDelete(ids);
-    if (ds) await database.deleted.bulkPut(ids.map((id) => ({ ds, id })));
+    const at = Date.now(), items = (await database.items.bulkGet(ids)).filter((x): x is Item => !!x), here = items.map((it) => it.id);
+    await database.items.bulkDelete(here);
+    if (ds) {
+      // Asked for before, taken back, and not looked at by the sync yet: "sent" must stay.
+      const known = await database.deleted.bulkGet(here.map((id) => [ds, id] as [string, string]));
+      await database.deleted.bulkPut(here.filter((_, i) => !known[i]).map((id) => ({ ds, id })));
+    }
+    await database.deleted.where('ds').equals(REMOVED).filter((d) => d.undo!.at < at - KEEP_MS).delete();
+    if (by) await database.deleted.bulkPut(items.map((was) => ({ ds: REMOVED, id: was.id, undo: { was, by, at } })));
+    return items.length;
   });
 }
 

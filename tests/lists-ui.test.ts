@@ -69,11 +69,39 @@ it('the page of a list shows, changes and deletes only its own items, and tells 
   q('row-open').click();
   q('row-check').click(); q('delete').click(); q('confirm-delete').click();
   await until(async () => !(await dbOf(b).items.count()));
-  expect(await dbOf(b).deleted.toArray()).toEqual([{ ds: 'dsb', id: '1' }]);
+  expect(await dbOf(b).deleted.where('ds').equals('dsb').toArray()).toEqual([{ ds: 'dsb', id: '1' }]);
   expect([(await dbOf(MAIN).items.get('1'))!.status, await dbOf(MAIN).deleted.count()]).toEqual(['in-cart', 0]);
   await until(() => sent.length >= 3);
   expect(sent.every((m) => m.list === b)).toBe(true);
   expect(sent.map((m) => m.type)).toContain('open-items');
+});
+
+it.each([
+  [1, true, 'Delete 1 item? It goes to the trash in Notion and disappears from everyone\'s list.'],
+  [2, true, 'Delete 2 items? They go to the trash in Notion and disappear from everyone\'s list.'],
+  [1, false, 'Delete 1 item? It is only on this computer.'],
+  [2, false, 'Delete 2 items? They are only on this computer.'],
+])('the question before a delete, %i ticked, connected: %s; the focus is on Cancel, also after the list was drawn again, and goes back', async (n, connected, text) => {
+  vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockImplementation((async () => {}) as any);
+  await dbOf(b).items.bulkPut([line('1'), line('2'), line('3')]);
+  if (connected) await setConfig(b, { token: 'k', dataSourceId: 'dsb' });
+  mountApp(document.body.appendChild(document.createElement('div')), { compact: false, list: b });
+  await until(() => q('row') && q('sync').hidden === !connected);
+  for (const box of [...document.querySelectorAll<HTMLElement>('[data-testid="row-check"]')].slice(0, n).map((_, i) => i)) document.querySelectorAll<HTMLElement>('[data-testid="row-check"]')[box]!.click();
+  const open = () => { q('delete').focus(); q('delete').click(); };
+  open();
+  expect(document.querySelector('.confirm p')!.textContent).toBe(text);
+  expect(document.activeElement).toBe(q('cancel-delete'));
+  const before = q('cancel-delete');
+  await dbOf(b).items.update('3', { notes: 'from another window' });
+  await until(() => q('cancel-delete') !== before);
+  expect(document.activeElement).toBe(q('cancel-delete'));
+  q('cancel-delete').click();
+  expect([!!q('confirm-delete'), document.activeElement]).toEqual([false, q('delete')]);
+  open();
+  q('cancel-delete').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect([!!q('confirm-delete'), document.activeElement]).toEqual([false, q('delete')]);
+  expect(await dbOf(b).items.count()).toBe(3);
 });
 
 it('a list whose database belongs to another list says that it has stopped, and goes on only after a database was chosen for it', async () => {
@@ -88,7 +116,7 @@ it('a list whose database belongs to another list says that it has stopped, and 
   expect([q('sync-state').textContent, q('sync-refresh').hidden]).toEqual(['Notion: stopped', true]);
   // What is deleted now stays out of the other list's Notion, and the count follows.
   await removeItems(MAIN, ['3']);
-  expect(await dbOf(MAIN).deleted.count()).toBe(0);
+  expect(await dbOf(MAIN).deleted.where('ds').notEqual('removed').count()).toBe(0);
   await until(() => q('sync-error').textContent?.includes('1 item is on both lists'));
   await connect(b).disconnect();
   await new Promise((r) => setTimeout(r, 50));

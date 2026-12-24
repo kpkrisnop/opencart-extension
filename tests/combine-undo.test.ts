@@ -478,17 +478,17 @@ describe('undo with both lists in Notion', () => {
       }
     }
   });
-  it.each(Array.from({ length: 60 }, (_, i) => i + 1))('moves, undo, edits, syncs and stops in any order, seed %i', async (seed) => {
+  it.each(Array.from({ length: 60 }, (_, i) => i + 1))('moves, deletes, undo, edits, syncs and stops in any order, seed %i', async (seed) => {
     let s = seed * 104729;
     const rnd = (n: number) => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor((s / 2147483648) * n); };
     const x = await two(true), { c, a, b, A, B } = x, saved = new Map<string, number>(), log: string[] = [];
-    let last: { from: ListId; to: ListId; by: string; copy: boolean } | undefined;
+    let last: { from: ListId; to: ListId; by: string; copy: boolean } | undefined, gone: { L: typeof A; by: string; items: Item[] } | undefined;
     const add = (name: string, n: number) => saved.set(name, (saved.get(name) ?? 0) + n);
     const totals = async () => { const t = new Map<string, number>(); for (const i of [...(await A.items()), ...(await B.items())]) t.set(i.name, (t.get(i.name) ?? 0) + i.qty); return Object.fromEntries([...t].sort()); };
     const wanted = () => Object.fromEntries([...saved].filter(([, n]) => n).sort());
     const again = async () => { const now = Date.now(); vi.clearAllTimers(); vi.setSystemTime(now); await c.restart(); };
     for (let step = 0; step < 40; step++) {
-      const from = rnd(2) ? a : b, to = from === a ? b : a, L = from === a ? A : B, own = await L.items(), it = own[rnd(own.length)], w = rnd(11);
+      const from = rnd(2) ? a : b, to = from === a ? b : a, L = from === a ? A : B, own = await L.items(), it = own[rnd(own.length)], w = rnd(13);
       if (w < 3 || !it) { const p = String(rnd(3)), q = 1 + rnd(4), i = { ...full(p), id: 's' + step, qty: q }; add(i.name, q); const tell = await L.save(i); if (rnd(2)) void tell().catch(() => {}); log.push(`save ${i.id} ${q}`); }
       else if (w === 3) { const tell = await L.edit(it.id, { notes: ['mine', 'other'][rnd(2)]! }); if (rnd(2)) void tell().catch(() => {}); log.push('edit ' + it.id); }
       else if (w === 4) { const q = 1 + rnd(4); add(it.name, q - it.qty); await L.edit(it.id, { qty: q }); log.push(`qty ${it.id} ${q}`); }
@@ -512,6 +512,17 @@ describe('undo with both lists in Notion', () => {
           await turns(60); await vi.advanceTimersByTimeAsync(rnd(2000)); await turns(60);
           back(); await again(); await go(c.m.resumeOrders());
         } else await go(c.m.runOrder({ ...last, ids: [], undo: last.by }));
+      } else if (w === 10) {
+        const ids = own.filter(() => rnd(3) === 0).map((i) => i.id);
+        gone = { L, by: await L.del(...ids), items: own.filter((i) => ids.includes(i.id)) };
+        for (const i of gone.items) add(i.name, -i.qty);
+        log.push(`delete ${ids}`);
+      } else if (w === 11 && gone) {
+        const { L, by, items } = gone, list = L === A ? a : b;
+        await go(c.m.runOrder({ from: list, to: list, ids: [], undo: by }));
+        for (const i of items) add(i.name, i.qty);
+        gone = undefined;
+        log.push('undo the delete');
       } else { log.push('sync'); if (rnd(2)) await go(L.open()); else void L.open().catch(() => {}); }
       expect(await totals(), log.join('\n')).toEqual(wanted());
       if (rnd(3) === 0) minutes(rnd(4));

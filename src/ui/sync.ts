@@ -2,7 +2,7 @@ import './sync.css';
 import { liveQuery } from 'dexie';
 import { dbOf, deleteItems } from '../lib/db';
 import type { ListId } from '../lib/lists';
-import { send } from '../lib/messages';
+import { send, workerIsOld } from '../lib/messages';
 import { configKey, getConfig, getStop, type Stop } from '../sinks/notion';
 import { bothHave, getState, mixedWith, STATE, stopText, waiting, type SyncState } from '../sinks/sync';
 
@@ -97,9 +97,11 @@ export function mountSync({ list, read }: { list: ListId; read: boolean }) {
   return { el: box, connected: () => !!ds };
 }
 
-/** Delete lines here and, when Notion is connected, move their rows to its trash. */
-export async function removeItems(list: ListId, ids: string[]) {
-  const c = await getConfig(list);
-  await deleteItems(ids, c?.token ? c.dataSourceId : null, dbOf(list));
+/** Delete lines here and, when Notion is connected, move their rows to its trash. by: what takeBack needs. Not with the worker from before an update:
+ *  its sync does not know Undo. */
+export async function removeItems(list: ListId, ids: string[]): Promise<{ n: number; by: string }> {
+  const c = await getConfig(list), by = crypto.randomUUID();
+  const n = await deleteItems(ids, c?.token ? c.dataSourceId : null, dbOf(list), by);
   send({ type: 'sync', list }).catch(() => {});
+  return { n, by: n && !(await workerIsOld()) ? by : '' };
 }

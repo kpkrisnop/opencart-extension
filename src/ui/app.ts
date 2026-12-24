@@ -346,6 +346,8 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     h('button', { class: 'btn secondary', 'data-testid': 'bulk-add-tag', onclick: () => doTag(true) }, 'Add tag'),
     h('button', { class: 'btn ghost', 'data-testid': 'bulk-remove-tag', onclick: () => doTag(false) }, 'Remove'));
 
+  const SAFE = '[data-testid="cancel-delete"], [data-testid="delete"]';
+  const ask = (open: boolean) => { confirmDelete = open; render(); };
   function renderBulk(rows: Item[]) {
     const visibleSel = rows.filter((r) => selected.has(r.id)).length;
     const all = h('input', { type: 'checkbox', 'aria-label': 'Select all shown', 'data-testid': 'select-all', checked: rows.length > 0 && visibleSel === rows.length, indeterminate: visibleSel > 0 && visibleSel < rows.length,
@@ -365,20 +367,30 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
       const n = await update(ids, (it) => ({ ...it, status: v }));
       if (n !== null) flash(`Marked ${n} as ${STATUS_LABEL[v].toLowerCase()}.`);
     } }, h('option', { value: '' }, 'Set status'), ...STATUSES.map((s) => h('option', { value: s }, STATUS_LABEL[s])));
-    const clear = h('button', { class: 'btn ghost', onclick: () => { selected.clear(); render(); } }, 'Clear');
+    const clear = h('button', { class: 'btn ghost', 'data-testid': 'bulk-clear', onclick: () => { selected.clear(); render(); } }, 'Clear');
     const del = confirmDelete
-      ? h('div', { class: 'confirm', role: 'alert' }, h('p', {}, h('b', {}, `Delete ${ids.length} item${ids.length === 1 ? '' : 's'}? `), sync.connected() ? 'They go to the trash in Notion and disappear from everyone\'s list.' : 'This cannot be undone.'),
+      ? h('div', { class: 'confirm', role: 'alert', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); ask(false); } } }, h('p', {}, h('b', {}, `Delete ${ids.length} item${ids.length === 1 ? '' : 's'}? `), sync.connected()
+          ? ids.length === 1 ? 'It goes to the trash in Notion and disappears from everyone\'s list.' : 'They go to the trash in Notion and disappear from everyone\'s list.'
+          : ids.length === 1 ? 'It is only on this computer.' : 'They are only on this computer.'),
           h('button', { class: 'btn danger', 'data-testid': 'confirm-delete', onclick: async () => {
-            try { await removeItems(listId, ids); } catch (e) { flash('Could not delete: ' + e); return; }
-            selected.clear(); confirmDelete = false; flash(`Deleted ${ids.length}.`);
+            let r;
+            try { r = await removeItems(listId, ids); } catch (e) { flash('Could not delete: ' + e); return; }
+            selected.clear(); confirmDelete = false;
+            render();
+            const text = `Deleted ${r.n}.`, { by } = r;
+            if (by) sayWithUndo(text, false, () => undo(me!, me!, by, false)); else flash(text);
+            keepPlace();
           } }, 'Delete'),
-          h('button', { class: 'btn secondary', onclick: () => { confirmDelete = false; render(); } }, 'Cancel'))
-      : h('button', { class: 'btn ghost erase', 'data-testid': 'delete', onclick: () => { confirmDelete = true; render(); } }, 'Delete');
+          h('button', { class: 'btn secondary', 'data-testid': 'cancel-delete', onclick: () => ask(false) }, 'Cancel'))
+      : h('button', { class: 'btn ghost erase', 'data-testid': 'delete', onclick: () => ask(true) }, 'Delete');
+    const at = document.activeElement as HTMLElement, inside = bulk.contains(at);
     swap(bulk,
       h('label', { class: 'selall' }, all, h('span', { 'data-testid': 'selected-count' }, `${ids.length} selected`)),
       tagGroup,
       // Not beside the question: the second click of a double click on Delete would land on it.
       status, mover.el, del, ...(confirmDelete ? [] : [clear]));
+    // These buttons are made anew each time. The focus goes to the same one, or to the safe side of the question, or back to where it was asked.
+    if (inside && !at.isConnected) (bulk.querySelector<HTMLElement>(`[data-testid="${at.dataset.testid}"]`) ?? bulk.querySelector<HTMLElement>(SAFE))?.focus({ preventScroll: true });
   }
 
   function picture(it: Item) {
