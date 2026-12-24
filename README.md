@@ -39,6 +39,24 @@ To share a fix, open a pull request with only the shop's file and `adapters/inde
 
 For a page that needs a login, such as a cart, open it yourself and click **Report a problem** in OpenCart. It saves the page to your Downloads for the agent. Never add it to a pull request, and check it for personal data before you share it with anyone.
 
+## Ask an AI app about your list
+
+If your list is connected to Notion, an AI app that can open your Notion can also read and change it: *"What is still on my list for the workshop, and what does it cost?"*, *"Mark the drill as bought"*, *"Add this link, 2 pieces"*. The skill `opencart-list` tells it how. You need no code and no Notion key for this. The AI app can change what everyone on the list sees; the skill tells it to ask before it deletes.
+
+In Claude, on a computer:
+
+1. Connect Notion in Claude's settings, if it is not connected yet, and give it access to the database of your list.
+2. Open [the skill's file](skills/opencart-list/SKILL.md) and click the download button above the text. Put the file `SKILL.md` in a new folder named `opencart-list`, and make a ZIP file of that folder (Mac: right-click, **Compress**; Windows: right-click, **Compress to ZIP file**).
+3. In Claude, open **Settings > Capabilities** and check that **Code execution and file creation** is on. Its name can also be **Create and edit files**.
+4. Click **Plugins** in the sidebar, then **Add** and **Upload plugin**, and choose the ZIP file. If your sidebar shows **Customize** instead: **Customize > Skills**, **+**, **Create skill**, **Upload a skill**. ([Claude's own guide](https://support.claude.com/en/articles/12512180-using-skills-in-claude))
+5. Start a new chat and ask: *"What is on my OpenCart list?"*
+
+With Claude Code, Codex, Cursor and other agents that read skills:
+
+```sh
+npx skills add kpkrisnop/opencart-extension --skill opencart-list
+```
+
 ## For developers
 
 ```sh

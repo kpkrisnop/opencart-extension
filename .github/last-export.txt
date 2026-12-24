@@ -2,7 +2,7 @@
 9a2805eab758c48a51f4d1268fce9bd5258f429b .github/workflows/checks.yml
 2146af4deb305ceaaab926f2e1b494416c7c893a .github/workflows/release.yml
 ab07a611c33ca6e37d29f3704fcd0a16eb5d1eb4 .gitignore
-6f2e3381edea7882329c1f5836d9696493aa20a3 README.md
+c3aa240a15730d1de50f38dccb399ad1d3bf14c8 README.md
 9ee82421588f67629a2209a14d7f9a32577b0684 adapters/aliexpress.json
 e22354dd6ab811c16f6565ad526572013bf5400e adapters/homepro.json
 463e320a4210fa2a91163461b27f42dd65df541d adapters/index.json
@@ -27,6 +27,7 @@ eb684c3751a863f9d2e6bacbc24de83258240d02 scripts/privacy-ids.ts
 21d2f8a64b2e2236762581c7066eefb317179b69 scripts/smoke.ts
 1cc4fb0ea50889ae77f0d9e7838e47d4ea325cba scripts/test-adapter.ts
 5d4301b141ab48c3c3e0cb01282159bbc371572d skills/opencart-adapter/SKILL.md
+b03ec82fd6684468b1238ca2ea18fcb5b48db4f6 skills/opencart-list/SKILL.md
 3281eec19380746eab08fe59f7b58b5dedde85c9 src/entrypoints/background.ts
 365b3691bd2440ae10e4770a46596b39f43776c2 src/entrypoints/extractor.ts
 b6022401f866ee850af628e2aba714a9dc91c1ea src/entrypoints/list/index.html
@@ -126,6 +127,7 @@ bc963bbd97818c38f9d24f14d75341f69d0da66f tests/fixtures/v1/db.ts
 41cee9d4c72d847a286629300ef9ebc67e5e1fe8 tests/import.test.ts
 a67ce0b85c2decffcbd46fefea3b86c0b46adb1e tests/keys.test.ts
 4c1c008c8a7e838438699c8cc2b99942f2f4b491 tests/late-answers.test.ts
+1bd941b77ce084712fe8dbce2046778c65f2569a tests/list-skill.test.ts
 461ad55604bd7b5cf8dd4dcaddefbb46cfb0a6c0 tests/lists-sync.test.ts
 7c06385e8ff895fa287073f4fedf6d6a33ea70cd tests/lists-ui.test.ts
 872df7255026dda93c6288f227d9eb690af86ca1 tests/lists.test.ts
