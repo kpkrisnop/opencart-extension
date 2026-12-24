@@ -20,6 +20,12 @@ export function toCSV(items: Item[]): string {
   return '\ufeff' + [COLUMNS.join(','), ...rows].join('\r\n');
 }
 
+/** "opencart-Private-2026-12-23.csv", and without the name when there is one list. A name can hold what no file name may. */
+export function exportName(list: string | false | undefined, type: 'csv' | 'json') {
+  const name = (list || '').replace(/[\s\p{C}\\/:*?"<>|~.-]+/gu, '-').replace(/^-|-$/g, '');
+  return ['opencart', name, new Date().toISOString().slice(0, 10)].filter(Boolean).join('-') + '.' + type;
+}
+
 /** Trigger a file download from an extension page. */
 export function downloadText(filename: string, text: string, type: string) {
   const a = document.createElement('a');

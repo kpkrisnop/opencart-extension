@@ -1,4 +1,4 @@
-// A small Notion for tests: one workspace, kept in memory. It follows the documentation where the sync depends on it:
+// A small Notion for tests: one workspace, kept in memory, with one key that opens everything and others that open only some databases. It follows the documentation where the sync depends on it:
 // edit times rounded to the minute, paging, queries that never return trashed rows, options without regard to case that get
 // a colour, unknown columns refused, 401/404/429/5xx. Used by the unit tests as fetch() and by the e2e tests behind a local server.
 
@@ -8,8 +8,8 @@ const COLORS = ['blue', 'green', 'pink', 'orange', 'purple', 'red', 'yellow', 'b
 interface Column { id: string; name: string; type: string; options: { id: string; name: string; color: string }[] }
 interface Source { id: string; db: string; title: string; columns: Column[]; in_trash: boolean }
 interface SimPage { id: string; ds: string; created: number; edited: number; in_trash: boolean; is_archived: boolean; cells: Record<string, any> }
-interface Call { at: number; method: string; path: string; body: any }
-interface Failure { method: string; path: RegExp; status: number; headers?: Record<string, string>; message?: string; /** The server did the work, then failed to answer. */ after?: boolean; times?: number }
+interface Call { /** The key it came with. */ key: string; at: number; method: string; path: string; body: any }
+interface Failure { method: string; path: RegExp; /** Only for this key. */ key?: string; status: number; headers?: Record<string, string>; message?: string; /** The server did the work, then failed to answer. */ after?: boolean; times?: number }
 
 class Refused extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 const bad = (m: string) => new Refused(400, 'validation_error', m);
@@ -17,6 +17,10 @@ const minute = (t: number) => new Date(Math.floor(t / 60_000) * 60_000).toISOStr
 
 export class NotionSim {
   token = 'test_token_1234';
+  /** More keys, and the data sources each one opens. */
+  keys = new Map<string, Set<string>>();
+  /** The key of the request being answered. */
+  private key = '';
   /** False: the database is no longer shared with the key. */
   shared = true;
   offline = false;
@@ -30,7 +34,7 @@ export class NotionSim {
   calls: Call[] = [];
   failures: Failure[] = [];
   /** Runs before a request is answered. */
-  before?: (method: string, path: string, body: any) => unknown;
+  before?: (method: string, path: string, body: any, key: string) => unknown;
   /** Runs after a request was handled, before the client gets the answer. */
   after?: (method: string, path: string, body: any) => unknown;
   /** While set, queries answer from this copy: the index lags behind the pages. */
@@ -124,14 +128,15 @@ export class NotionSim {
 
   // ---- The API
 
+  private opens(ds: string) { return this.shared && (this.keys.get(this.key)?.has(ds) ?? true); }
   private source(id: string) {
     const s = this.sources.get(id);
-    if (!s || !this.shared) throw new Refused(404, 'object_not_found', 'Could not find data source with ID: ' + id + '. Make sure the relevant pages and databases are shared with your integration.');
+    if (!s || !this.opens(id)) throw new Refused(404, 'object_not_found', 'Could not find data source with ID: ' + id + '. Make sure the relevant pages and databases are shared with your integration.');
     return s;
   }
   private page(id: string) {
     const p = this.pages.get(id);
-    if (!p || !this.shared) throw new Refused(404, 'object_not_found', 'Could not find page with ID: ' + id);
+    if (!p || !this.opens(p.ds)) throw new Refused(404, 'object_not_found', 'Could not find page with ID: ' + id);
     return p;
   }
   private query(s: Source, body: any, only?: string[]) {
@@ -158,14 +163,16 @@ export class NotionSim {
     if (route === '/users/me') return { object: 'user', type: 'bot', bot: { workspace_name: 'Test space' } };
     if (route === '/search') {
       // Every row of a database is a page too. The order is not documented, so the worst is assumed: rows first.
-      const all: any[] = !this.shared ? [] : body.filter.value === 'data_source' ? [...this.sources.values()].map((s) => this.showSource(s))
-        : [...this.rows().map((p) => this.show(p)), ...this.notes.map(({ id, title }) => ({ object: 'page', id, parent: { type: 'workspace', workspace: true }, properties: { title: { type: 'title', title: [{ plain_text: title }] } } }))];
+      const all: any[] = !this.shared ? [] : body.filter.value === 'data_source' ? [...this.sources.values()].filter((s) => this.opens(s.id)).map((s) => this.showSource(s))
+        : [...this.rows().filter((p) => this.opens(p.ds)).map((p) => this.show(p)), ...this.notes.map(({ id, title }) => ({ object: 'page', id, parent: { type: 'workspace', workspace: true }, properties: { title: { type: 'title', title: [{ plain_text: title }] } } }))];
       return this.list(all, body);
     }
     if (route === '/databases' && method === 'POST') {
       const s = this.addSource(body.initial_data_source.properties, body.title[0].text.content);
+      this.keys.get(this.key)?.add(s.id);
       return { object: 'database', id: s.db, data_sources: [{ id: s.id, name: s.title }] };
     }
+    if (kind === 'databases' && ![...this.sources.values()].some((s) => s.db === id && this.opens(s.id))) throw new Refused(404, 'object_not_found', 'Could not find database with ID: ' + id);
     if (kind === 'databases') return { object: 'database', id, in_trash: this.databasesInTrash.has(id!), parent: { type: this.home.parent, [this.home.parent]: this.home.parent === 'workspace' ? true : this.home.parent === 'page_id' ? 'home' : 'column' } };
     if (kind === 'blocks' && !this.home.shared) throw new Refused(404, 'object_not_found', 'Could not find block with ID: ' + id);
     if (kind === 'blocks') return { object: 'block', id, in_trash: this.home.in_trash, parent: { type: 'page_id', page_id: 'home' } };
@@ -191,15 +198,17 @@ export class NotionSim {
   }
   /** One request. Throws TypeError when offline, like fetch(). */
   async handle(method: string, path: string, body: any, auth: string | null): Promise<{ status: number; json: any; headers?: Record<string, string> }> {
-    this.calls.push({ at: this.now(), method, path, body });
-    await this.before?.(method, path, body);
+    const key = auth?.replace(/^Bearer /, '') ?? '';
+    this.calls.push({ key, at: this.now(), method, path, body });
+    await this.before?.(method, path, body, key);
     if (this.offline) throw new TypeError('Failed to fetch');
-    const i = this.failures.findIndex((f) => f.method === method && f.path.test(path));
+    const i = this.failures.findIndex((f) => f.method === method && f.path.test(path) && (!f.key || f.key === key));
     const failure = this.failures[i];
     if (failure && failure.times !== undefined ? --failure.times <= 0 : failure) this.failures.splice(i, 1);
     if (failure && !failure.after) return { status: failure.status, json: { code: 'mock', message: failure.message ?? 'mock' }, headers: failure.headers };
     try {
-      if (auth !== 'Bearer ' + this.token) throw new Refused(401, 'unauthorized', 'API token is invalid.');
+      if (key !== this.token && !this.keys.has(key)) throw new Refused(401, 'unauthorized', 'API token is invalid.');
+      this.key = key;
       const json = this.run(method, path, body);
       // As documented for a 503 after a change was saved; other errors say nothing about it.
       const made = failure?.status === 503 && method === 'POST' && path === '/pages' ? { additional_data: { committed_resource_id: (json as any).id } } : {};

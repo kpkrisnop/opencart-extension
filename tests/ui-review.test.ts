@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { db, saveItems } from '../src/lib/db';
+import { dbOf, saveItems } from '../src/lib/db';
+import { MAIN } from '../src/lib/lists';
 import { toCSV } from '../src/lib/export';
 import { emptyExtracted } from '../src/lib/extracted';
 import { toItem } from '../src/lib/merge';
@@ -9,6 +10,8 @@ import { openItems, pageStart, watchTabsForOverlay } from '../src/lib/open-tabs'
 import type { Item } from '../src/lib/schema';
 import { mountApp } from '../src/ui/app';
 import { priceChange } from '../src/ui/logic';
+
+const db = dbOf(MAIN);
 
 // Regression tests for the ui review (docs/reviews/ui.md).
 const mk = (n: string, o: Partial<Item> = {}): Item => ({ ...toItem({ ...emptyExtracted(), name: 'Item ' + n, price: 10, currency: 'THB', url: 'https://x.test/' + n, productId: n, qty: 1 }, { site: 's', capturedFrom: 'item', adapterVersion: null }), id: n, ...o });
@@ -23,7 +26,7 @@ describe('list page', () => {
   const set = (el: HTMLInputElement | HTMLSelectElement, v: string, ev = 'change') => { el.value = v; el.dispatchEvent(new Event(ev, { bubbles: true })); };
   const start = async (items: Item[]) => {
     await db.items.bulkPut(items);
-    mountApp(root, { compact: false });
+    mountApp(root, { compact: false, list: MAIN });
     await until(() => rows().length === items.length);
   };
   beforeEach(async () => {
@@ -39,7 +42,7 @@ describe('list page', () => {
     q('row-name', row('a')).click();
     q('edit-notes').value = 'measure the shelf first';
     q('edit-notes').focus();
-    await saveItems([mk('c')]);
+    await saveItems([mk('c')], {}, db);
     await until(() => rows().length === 3);
     expect(q('edit-notes').value).toBe('measure the shelf first');
     expect(document.activeElement).toBe(q('edit-notes'));
@@ -56,7 +59,7 @@ describe('list page', () => {
     await start([mk('a', { tags: ['x'] })]);
     q('row-name', row('a')).click();
     q('edit-notes').value = 'note';
-    await saveItems([mk('a', { qty: 5, capturedFrom: 'cart', tags: ['new'] })], 'replace'); // a cart save while the editor is open
+    await saveItems([mk('a', { qty: 5, capturedFrom: 'cart', tags: ['new'] })], 'replace', db); // a cart save while the editor is open
     await until(() => row('a').textContent!.includes('×5'));
     q('edit-save').click();
     await until(async () => (await db.items.get('a'))!.notes === 'note');
@@ -92,7 +95,7 @@ describe('list page', () => {
     q('row-check', row('a')).click();
     q('bulk-tag').value = 'desk';
     q('bulk-add-tag').click();
-    await saveItems([mk('a', { price: 7 })], 'replace');
+    await saveItems([mk('a', { price: 7 })], 'replace', db);
     await until(async () => (await db.items.get('a'))!.tags.includes('desk'));
     await tick();
     expect(await db.items.get('a')).toMatchObject({ price: 7, tags: ['desk'] });
@@ -110,7 +113,7 @@ describe('list page', () => {
     await start([mk('a')]);
     q('row-check', row('a')).click();
     q('bulk-tag').value = 'desk, gift';
-    await saveItems([mk('b')]);
+    await saveItems([mk('b')], {}, db);
     await until(() => rows().length === 2);
     expect(q('bulk-tag').value).toBe('desk, gift');
     q('bulk-add-tag').click();

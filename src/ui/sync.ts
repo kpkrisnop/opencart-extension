@@ -1,9 +1,10 @@
 import './sync.css';
 import { liveQuery } from 'dexie';
-import { deleteItems } from '../lib/db';
+import { dbOf, deleteItems } from '../lib/db';
+import type { ListId } from '../lib/lists';
 import { send } from '../lib/messages';
-import { getConfig } from '../sinks/notion';
-import { getState, STATE, waiting, type SyncState } from '../sinks/sync';
+import { configKey, getConfig, getStop, type Stop } from '../sinks/notion';
+import { bothHave, getState, mixedWith, STATE, stopText, waiting, type SyncState } from '../sinks/sync';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: Node[]) => {
   const e = document.createElement(tag);
@@ -24,14 +25,14 @@ export function problems(st: SyncState): string {
   const failed = st.failed.slice(0, 3).map((f) => (f.name ? `"${f.name.slice(0, 60)}": ` : '') + f.error);
   return [
     st.error,
-    st.missing.length && `Notion has no usable column ${st.missing.map((c) => `"${c}"`).join(', ')}. Someone renamed, deleted or changed it. Change it back in Notion, or choose the database again in Settings. The other columns still sync.`,
+    st.missing.length && `Notion has no usable column ${st.missing.map((c) => `"${c}"`).join(', ')}. Someone renamed, deleted or changed it. Change it back in Notion, or click Add missing columns in Settings. The other columns still sync.`,
     st.double?.length && `Notion has two rows for ${st.double.slice(0, 3).map((n) => `"${n.slice(0, 60)}"`).join(', ')}. OpenCart uses only the older one. Check both rows, for example for "bought", correct the older one, then delete the newer one in Notion.`,
     failed.length && `${st.failed.length} item${st.failed.length === 1 ? '' : 's'} could not be synced and will be tried again. ${failed.join(' ')}`,
   ].filter(Boolean).join(' ');
 }
 
 /** Status line with Refresh and errors; hidden while Notion is not connected. read: also read Notion now and every minute while the page is visible. */
-export function mountSync({ read }: { read: boolean }) {
+export function mountSync({ list, read }: { list: ListId; read: boolean }) {
   const state = el('span', { 'data-testid': 'sync-state' });
   const button = el('button', { type: 'button', class: 'btn ghost', 'data-testid': 'sync-refresh' });
   button.textContent = 'Refresh';
@@ -42,7 +43,10 @@ export function mountSync({ read }: { read: boolean }) {
   /** The sync could not even store its state, so the reason is only in the answer. */
   let broken = '';
   let ds: string | null = null, left = 0, sub: { unsubscribe(): void } | undefined;
+  /** It was found in the database of another list. mixed: how many items are on both. */
+  let stop: Stop | undefined, mixed = 0;
   async function draw() {
+    if (stop) { say(state, 'Notion: stopped'); return say(error, stopText(stop, mixed)); }
     const at = ds;
     if (!at) return;
     const st = await getState(at);
@@ -50,17 +54,26 @@ export function mountSync({ read }: { read: boolean }) {
     say(state, [st.at ? `Notion: last synced ${when(st.at)}` : 'Notion: not synced yet', left ? `${left} change${left === 1 ? '' : 's'} waiting` : ''].filter(Boolean).join(' · '));
     say(error, broken || problems(st));
   }
-  const ask = (m: { full?: boolean; maxAge?: number }) => (ds ? send({ type: 'sync', ...m }).then((r) => { broken = r?.error && !('synced' in r) ? r.error : ''; return draw(); }).catch(() => {}) : Promise.resolve());
+  const ask = (m: { full?: boolean; maxAge?: number }) => (ds ? send({ type: 'sync', list, ...m }).then((r) => { broken = r?.error && !('synced' in r) ? r.error : ''; return draw(); }).catch(() => {}) : Promise.resolve());
   const open = () => { if (read && document.visibilityState === 'visible') ask({ full: true, maxAge: 10_000 }); };
   async function connect() {
-    const c = await getConfig(), now = (c?.token && c.dataSourceId) || null;
-    if (now === ds) return;
+    const halted = await getStop(list), c = await getConfig(list), now = (c?.token && c.dataSourceId) || null;
+    const why = c && !now ? halted : undefined;
+    if (now === ds && why?.ds === stop?.ds) return;
     ds = now;
-    box.hidden = !ds;
+    stop = why;
+    box.hidden = !ds && !stop;
+    button.hidden = !!stop;
     sub?.unsubscribe();
+    if (stop) {
+      const other = stop.list;
+      mixed = await mixedWith(list, other);
+      if (mixed) sub = liveQuery(() => bothHave(list, other)).subscribe({ next: (n) => { mixed = n; draw(); }, error: () => {} });
+      return draw();
+    }
     if (!ds) return;
     const at = ds;
-    sub = liveQuery(() => waiting(at)).subscribe({ next: (ids) => { left = ids.length; draw(); }, error: () => {} });
+    sub = liveQuery(() => waiting(list, at)).subscribe({ next: (ids) => { left = ids.length; draw(); }, error: () => {} });
     draw();
     open();
   }
@@ -73,7 +86,7 @@ export function mountSync({ read }: { read: boolean }) {
     draw();
   };
   browser.storage.onChanged.addListener((changes) => {
-    if ('notion' in changes) connect();
+    if (configKey(list) in changes) connect();
     if (Object.keys(changes).some((k) => k.startsWith(STATE))) draw();
   });
   if (read) {
@@ -85,8 +98,8 @@ export function mountSync({ read }: { read: boolean }) {
 }
 
 /** Delete lines here and, when Notion is connected, move their rows to its trash. */
-export async function removeItems(ids: string[]) {
-  const c = await getConfig();
-  await deleteItems(ids, c?.token ? c.dataSourceId : null);
-  send({ type: 'sync' }).catch(() => {});
+export async function removeItems(list: ListId, ids: string[]) {
+  const c = await getConfig(list);
+  await deleteItems(ids, c?.token ? c.dataSourceId : null, dbOf(list));
+  send({ type: 'sync', list }).catch(() => {});
 }

@@ -21,10 +21,10 @@ After the install a page opens by itself: **What is your name?** It has three st
 
 1. **Your name:** type it and click **Continue**. Others see who added an item and whose account got which price. Without a name you cannot save items.
 2. **Shared list:** choose **I have a key**, paste the key and click **Connect**. Then click **Use "OpenCart"**. The name in the button is the name of our list. If the key opens several databases, choose the list under **Choose…** and click **Use this one**.
-   No key yet? Click **Only on this computer for now**. Add the key later in Settings.
+   No key yet? Click **Only on this computer for now**. Add the key later in Settings: the pencil of the list, then **Add a key**.
 3. **Save the first item:** the page says how. Click **Open the list** to see the items. They appear within a minute or two.
 
-To change your name or the shared list later: click the OpenCart button, then **List**, then the gear at the top right (**Settings**). There, choose the list under **Use an existing database**. Do **not** click **Create database**: that starts a second, empty list.
+To change your name or the shared list later: click the OpenCart button, then **List**, then the gear at the top right (**Settings**). There, click the pencil of the list and choose under **Database**. Nothing changes until you click the button that names it. Do **not** choose **New database in the page "…"**: that starts a second, empty list.
 
 ## 3. Every day
 
@@ -38,6 +38,8 @@ To change your name or the shared list later: click the OpenCart button, then **
 OpenCart never buys or pays for anything. You always do that yourself in the shop.
 
 **Delete removes the item for everyone.** For something you bought, use **Bought** instead.
+
+**More than one list?** Skip this if you got one key. You see only the lists whose key you have. For another one, open **Settings**, click **Add a list**, type its name and click **Add**. Below it, click **Add a key**, paste its key and click **Add key**. Then choose the list under **Database** and click **Connect to "…"**. Click the name at the top of the list to change to the other one. Before you save, look at the button: it says which list the item goes to. More: [notion.md](notion.md#several-lists-on-one-computer).
 
 ## 4. Updates
 
@@ -56,9 +58,9 @@ Your name, the key and the list stay. If you never entered a name, OpenCart asks
 | You see | Do this |
 |---|---|
 | Only the button **Start onboarding** | Click it and type your name. Then open the shop page and click the OpenCart button again. |
-| The list is empty | Wait a minute, then click **Refresh**. Still empty: Settings, and check that it says **Connected**. |
+| The list is empty | Wait a minute, then click **Refresh**. Still empty: open Settings. Under **Lists** it must say **Notion, synced**. |
 | Notion cannot be reached | Check the internet. Your changes are kept and sent later. |
-| Notion does not accept the key | Ask for the new key and paste it in Settings. |
+| Notion does not accept the key | Ask for the new key. Then Settings, **Notion keys**, the pencil of the key, **Replace the key**. |
 | Settings says **Update OpenCart to use the newest version** | Install the new OpenCart.zip: step 4. |
 | Chrome asks about developer mode extensions | Keep OpenCart on. |
 | Anything else | Send a picture of the screen to the person who shares the list. The key does not show in it. |

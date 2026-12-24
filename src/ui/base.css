@@ -1,6 +1,6 @@
 /* The shared look of the popup, the pages and the side panel. The rules are in DESIGN.md. */
 
-/* Thai and Latin only. Letters outside both come from the system font. Licence: public/OFL.txt */
+/* Thai and Latin only, the same ranges as in card-font.ts. Letters outside both come from the system font. Licence: public/OFL.txt */
 @font-face {
   font-family: "OpenCart Sans"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62.5% 100%;
   src: url("@fontsource-variable/noto-sans-thai/files/noto-sans-thai-thai-standard-normal.woff2") format("woff2");
@@ -21,6 +21,7 @@
   --bar: #101214; --on-bar: #ffffff; --bar-mute: #b9c1c8;
   --low: #ffd80a; --on-low: #101214;
   --red: #a5160e; --on-red: #ffffff;
+  --lc: #1a5fb4; --on-list: #ffffff; /* The colour of a list: LIST_COLORS in src/lib/lists.ts, the same in the dark. */
   --focus: #0a56d8;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23101214' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
   --chevron-on-ink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='square'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");

@@ -6,7 +6,7 @@ export type StatusFilter = Status | 'all';
 export interface Filters { q: string; status: StatusFilter; tag: string; project: string; site: string }
 export const emptyFilters = (): Filters => ({ q: '', status: 'all', tag: '', project: '', site: '' });
 
-const hay = (it: Item) => [it.name, variantText(it.variants), it.notes, it.url, it.seller, it.project, ...it.tags, ...it.aliases].filter(Boolean).join(' ').toLowerCase();
+const hay = (it: Item) => [it.name, variantText(it.variants), it.notes, it.url, it.seller, it.project, ...it.tags].filter(Boolean).join(' ').toLowerCase();
 
 /** Everything except the status filter (the count cards show counts under the other filters). */
 export function filterExceptStatus(items: Item[], f: Filters): Item[] {
@@ -20,10 +20,46 @@ export function filterExceptStatus(items: Item[], f: Filters): Item[] {
   });
 }
 
-export function filterItems(items: Item[], f: Filters): Item[] {
-  return filterExceptStatus(items, f)
-    .filter((it) => f.status === 'all' || it.status === f.status)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+export function filterItems(items: Item[], f: Filters, sort: Sort = BY_CHANGE): Item[] {
+  return sortItems(filterExceptStatus(items, f).filter((it) => f.status === 'all' || it.status === f.status), sort);
+}
+
+const DATES = ['Oldest first', 'Newest first'] as const, WORDS = ['A to Z', 'Z to A'] as const;
+/** What the list can be sorted by. ways: the text for up and for down. down: starts with the largest. */
+export const SORTS = {
+  updated: { label: 'Last changed', ways: DATES, down: true },
+  created: { label: 'Date added', ways: DATES, down: true },
+  price: { label: 'Price', ways: ['Lowest first', 'Highest first'], down: false },
+  name: { label: 'Name', ways: WORDS, down: false },
+  by: { label: 'Added by', ways: WORDS, down: false },
+} as const;
+export interface Sort { by: keyof typeof SORTS; down: boolean }
+export const BY_CHANGE: Sort = { by: 'updated', down: true };
+/** As stored on this computer. Anything else gives the usual order. */
+export function readSort(text: string | null): Sort {
+  const [by, way] = (text ?? '').split(' ');
+  return Object.hasOwn(SORTS, by!) && (way === 'up' || way === 'down') ? { by: by as Sort['by'], down: way === 'down' } : BY_CHANGE;
+}
+export const writeSort = (s: Sort) => `${s.by} ${s.down ? 'down' : 'up'}`;
+
+const words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+/** Prices in different currencies cannot be compared: each currency is a group of its own, baht first. A price without a currency comes after them. */
+const group = (it: Item) => { const c = it.currency?.toUpperCase(); return !c ? '2' : c === 'THB' ? '0' : '1' + c; };
+const ORDER: Record<Sort['by'], (a: Item, b: Item) => number> = {
+  updated: (a, b) => a.updatedAt.localeCompare(b.updatedAt),
+  created: (a, b) => a.createdAt.localeCompare(b.createdAt),
+  price: (a, b) => a.price! - b.price!,
+  name: (a, b) => words.compare(a.name, b.name),
+  by: (a, b) => words.compare(a.addedBy!, b.addedBy!),
+};
+/** A new array. Without a price or a name an item is last in both directions. Equal ones: last changed first. */
+export function sortItems(items: Item[], { by, down }: Sort): Item[] {
+  const none = (it: Item) => (by === 'price' && it.price === null) || (by === 'by' && !it.addedBy?.trim());
+  return [...items].sort((a, b) =>
+    Number(none(a)) - Number(none(b))
+    || (by === 'price' && !none(a) && group(a).localeCompare(group(b)))
+    || (!none(a) && ORDER[by](a, b) * (down ? -1 : 1))
+    || b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export function counts(items: Item[]): Record<StatusFilter, number> {

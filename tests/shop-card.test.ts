@@ -1,11 +1,13 @@
 import 'fake-indexeddb/auto';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { CARD_FONT } from '../src/ui/card-font';
 import { fontProblem } from '../scripts/check-fonts';
-import { db } from '../src/lib/db';
+import { dbOf } from '../src/lib/db';
+import { MAIN } from '../src/lib/lists';
 import { emptyExtracted } from '../src/lib/extracted';
 import { toItem } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
@@ -13,6 +15,8 @@ import { mountApp } from '../src/ui/app';
 import { money } from '../src/ui/logic';
 import { cardData, showCard } from '../src/ui/shop-card';
 import { tokens } from './contrast';
+
+const db = dbOf(MAIN);
 
 const mk = (o: Partial<Item> = {}): Item => ({
   ...toItem({ ...emptyExtracted(), name: 'Pipe', price: 88.5, currency: 'THB', url: 'https://a.test/1', productId: '1', qty: 2 }, { site: 's', capturedFrom: 'item', adapterVersion: null }),
@@ -39,6 +43,11 @@ describe('the card on a shop page', () => {
       for (const [, name, value] of found) expect(value, `${mode} ${name}`).toBe(tokens[mode][name!]);
     }
   });
+  it('has the font of base.css, whole and for the same letters', () => {
+    const css = readFileSync('src/ui/base.css', 'utf8');
+    expect(CARD_FONT.map((f) => f.range)).toEqual([...css.matchAll(/unicode-range: ([^;]+);/g)].map((m) => m[1]));
+    for (const { data } of CARD_FONT) expect(atob(data).slice(0, 4)).toBe('wOF2');
+  });
 });
 
 describe('the link to the shop on a line', () => {
@@ -51,7 +60,7 @@ describe('the link to the shop on a line', () => {
     await db.items.put(mk({ id: 'a' }));
     root = document.createElement('div');
     document.body.replaceChildren(root);
-    mountApp(root, { compact: false });
+    mountApp(root, { compact: false, list: MAIN });
     await vi.waitFor(() => expect(root.querySelector('[data-testid=row-open]')).not.toBeNull());
     return () => vi.restoreAllMocks();
   });
@@ -96,7 +105,7 @@ describe('a build without its fonts', () => {
     const dir = mkdtempSync(join(tmpdir(), 'opencart-'));
     mkdirSync(join(dir, 'assets'));
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, 'assets', name), text);
-    return fontProblem(dir, css);
+    try { return fontProblem(dir, css); } finally { rmSync(dir, { recursive: true, force: true }); }
   };
   it('is refused, with the name of what is missing', () => {
     expect(out({ 'a.css': 'url(/assets/thai-1.woff2) url(/assets/latin-2.woff2)', 'thai-1.woff2': 'x', 'latin-2.woff2': 'x' })).toBeNull();

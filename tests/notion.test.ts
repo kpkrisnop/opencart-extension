@@ -79,8 +79,8 @@ describe('Notion requests (simulated API)', () => {
     for (let i = 3; i < at.length; i++) expect(at[i]! - at[i - 3]!).toBeGreaterThanOrEqual(1000);
   });
   it('adopts an existing database: adds missing columns, keeps its title column, refuses type clashes', async () => {
-    const mine = api.addSource({ Product: { title: {} }, Notes: { rich_text: {} } });
-    expect(await go(a.m.adoptDatabase(api.token, { id: mine.id, title: 'Mine' }))).toEqual({ dataSourceId: mine.id, databaseName: 'Mine' });
+    const mine = api.addSource({ Product: { title: {} }, Notes: { rich_text: {} } }, 'Mine');
+    expect(await go(a.m.adoptDatabase(api.token, { id: mine.id, title: 'Its name before' }))).toEqual({ dataSourceId: mine.id, databaseName: 'Mine' });
     expect(mine.columns.map((c) => c.name)).toEqual(expect.arrayContaining(Object.keys(PROPERTIES)));
     const wrong = api.addSource({ Name: { title: {} }, Price: { rich_text: {} } });
     await expect(go(a.m.adoptDatabase(api.token, { id: wrong.id, title: 'Bad' }))).rejects.toThrow(/"Price" is rich_text, needs number/);

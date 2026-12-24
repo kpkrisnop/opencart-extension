@@ -3,5 +3,8 @@
 .line .field { flex: 1; min-width: 0; }
 .line .btn { flex: none; }
 .offer { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 11px 12px; border: 1px solid var(--edge); background: var(--row); cursor: pointer; }
+.question { margin-top: 14px; }
+.question > * + * { margin-top: 8px; }
+.question .line { flex-wrap: wrap; }
 :is(#key-form) label { display: block; margin-bottom: 6px; font-weight: 600; }
 :is(#key-form, #name-form) .help { margin-top: 8px; }

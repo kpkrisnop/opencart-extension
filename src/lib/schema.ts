@@ -43,7 +43,7 @@ export const ItemSchema = z.object({
   project: z.string().nullable(),
   status: z.enum(STATUSES),
   notes: z.string(),
-  /** Other names for the product, searchable. A new line copies them from the latest line with the same productKey. */
+  /** Not used any more. Kept, so that old lines and backups are read as they are, and versions up to 1.7.0 can read a new backup. */
   aliases: z.array(z.string()),
   adapterVersion: z.string().nullable(),
   /** Who saved the line first. Lines from before this setting, or saved without a name, have none. */

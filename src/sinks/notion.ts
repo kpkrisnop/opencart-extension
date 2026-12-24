@@ -1,9 +1,9 @@
+import { getLists, known, listKey, locked, MAIN, type List, type ListId } from '../lib/lists';
 import { PROPERTIES, typeOf } from './rows';
 
 /** Pinned API version: databases are containers, rows live in a data source. */
 export const NOTION_VERSION = '2025-09-03';
 const API = 'https://api.notion.com/v1';
-const CONFIG_KEY = 'notion';
 const MIN_GAP_MS = 340; // about 3 requests per second
 const MAX_TRIES = 5;
 // After sleep or a network change an answer can never come, and fetch() alone waits for minutes.
@@ -34,7 +34,7 @@ export function explain(e: unknown): string {
   if (/quota/i.test(String(e))) return 'This browser has no space left to store the sync. Free some disk space, then press Refresh. Your changes are kept and sent later.';
   if (!(e instanceof NotionError)) return String((e as Error)?.message ?? e);
   if (e.status === 0) return 'Notion cannot be reached. Check the internet connection. Your changes are kept and sent later.';
-  if (e.status === 401) return 'Notion does not accept the key. Open Settings and paste a valid one. Your changes are kept.';
+  if (e.status === 401) return 'Notion does not accept the key. Replace it in Settings, under Notion keys. Your changes are kept.';
   if (e.status === 403) return 'The key may not do this. In the Notion developer portal, allow it to read, update and insert content. On a free Notion plan the workspace can also be full.';
   if (e.code === 'in_trash') return 'The Notion database is in the trash. Restore it in Notion, or choose another one in Settings. Nothing was removed here.';
   if (e.status === 404) return 'The database is not shared with this key, or it was deleted. In Notion, open the database, then ••• > Connections, and add the connection. Nothing was removed here.';
@@ -42,20 +42,104 @@ export function explain(e: unknown): string {
   return `Notion refused this: ${e.message.replace(/^Notion \d+ \S+ /, '')}`;
 }
 
-export const getConfig = async (): Promise<NotionConfig | null> => ((await browser.storage.local.get(CONFIG_KEY))[CONFIG_KEY] as NotionConfig | undefined) ?? null;
-export const setConfig = (c: NotionConfig) => browser.storage.local.set({ [CONFIG_KEY]: c });
-export const clearConfig = () => browser.storage.local.remove(CONFIG_KEY);
+/** browser.storage.local key: the connection of one list, with its Notion key. */
+export const configKey = (list: ListId) => listKey('notion', list);
+export const getConfig = async (list: ListId): Promise<NotionConfig | null> => ((await browser.storage.local.get(configKey(list)))[configKey(list)] as NotionConfig | undefined) ?? null;
+/** Not for a list that is gone, or its key would be here again. */
+export const setConfig = (list: ListId, c: NotionConfig): Promise<void> => locked('connect', async () => browser.storage.local.set({ [configKey(await known(list))]: c }));
+
+// ---- One Notion database belongs to one list
+
+/** The database a list was connected to last. It stays after Disconnect, so that coming back to it is no reason to ask. */
+export interface Last { ds: string; name?: string; at: number; /** Another list has it since. */ taken?: boolean }
+export const lastKey = (list: ListId) => listKey('notionLast', list);
+/** The first list was found connected to the database of another list. Only 1.6.1 can do that: it knows no other lists. */
+export interface Stop { ds: string; list: ListId; name: string }
+const STOPPED = 'notionStopped';
+
+async function connections() {
+  const lists = await getLists();
+  const got = await browser.storage.local.get([STOPPED, ...lists.flatMap((l) => [configKey(l.id), lastKey(l.id)])]);
+  return {
+    stop: (got[STOPPED] ?? undefined) as Stop | undefined,
+    all: lists.map((l) => ({ ...l, config: got[configKey(l.id)] as NotionConfig | undefined, last: (got[lastKey(l.id)] ?? undefined) as Last | undefined })),
+  };
+}
+/** What has to be stored: which database each list uses, and a clash. The first list then loses its connection but not its key, so that nothing
+ *  starts it again, not even 1.6.1 or the other list leaving that database. Only a person who chooses a database for it does. */
+function unsettled({ all, stop }: Awaited<ReturnType<typeof connections>>): Record<string, unknown> {
+  const [first, ...others] = all as [(typeof all)[0], ...typeof all], ds = first.config?.dataSourceId;
+  const owner = ds && (first.last?.ds !== ds || first.last.taken) ? others.find((l) => l.config?.dataSourceId === ds || (l.last?.ds === ds && !l.last.taken)) : undefined;
+  return {
+    ...(owner && { [configKey(MAIN)]: { token: first.config!.token }, [STOPPED]: { ds, list: owner.id, name: owner.name } as Stop }),
+    ...(ds && !owner && stop && { [STOPPED]: null }), // 1.6.1 connected it to one that is free
+    ...Object.fromEntries(all.filter((l) => l.config?.dataSourceId && (l.config.dataSourceId !== l.last?.ds || l.last.taken) && !(owner && l === first))
+      .map((l) => [lastKey(l.id), { ds: l.config!.dataSourceId!, name: l.config!.databaseName, at: Date.now() } satisfies Last])),
+  };
+}
+/** Before a connection is used, shown or changed. */
+export async function settleClash(): Promise<void> {
+  if (Object.keys(unsettled(await connections())).length) await locked('connect', settleInLock);
+}
+/** The same for who holds locked('connect') already. */
+export async function settleInLock(): Promise<void> {
+  const change = unsettled(await connections());
+  if (Object.keys(change).length) await browser.storage.local.set(change);
+}
+/** Set until a database is chosen for this list. */
+export async function getStop(list: ListId): Promise<Stop | undefined> {
+  if (list !== MAIN) return;
+  await settleClash();
+  const { all, stop } = await connections();
+  return stop && { ...stop, name: all.find((l) => l.id === stop.list)?.name ?? stop.name };
+}
+/** Another list that is connected to it. */
+export async function otherUser(list: ListId, ds: string): Promise<List | undefined> {
+  await settleClash();
+  return (await connections()).all.find((l) => l.id !== list && l.config?.dataSourceId === ds);
+}
+/** Another list that was the last to use it. Not the one that is connected to it now: see otherUser. */
+export const leftBy = async (list: ListId, ds: string): Promise<List | undefined> => (await connections()).all.find((l) => l.id !== list && l.last?.ds === ds && !l.last.taken);
+/** The name of the database the list belongs to, also after Disconnect. */
+export async function databaseOf(list: ListId): Promise<string | undefined> {
+  const l = (await connections()).all.find((x) => x.id === list);
+  return (l?.config?.dataSourceId && l.config.databaseName) || l?.last?.name;
+}
+/** A person chose this database for the list. Inside locked('connect'). */
+export async function setDatabase(list: ListId, c: NotionConfig & { dataSourceId: string }): Promise<void> {
+  await known(list);
+  const { all } = await connections();
+  await browser.storage.local.set({
+    // Whoever had it before no longer comes back to it without a question.
+    ...Object.fromEntries(all.filter((l) => l.last?.ds === c.dataSourceId).map((l) => [lastKey(l.id), { ...l.last!, taken: true }])),
+    [configKey(list)]: c,
+    [lastKey(list)]: { ds: c.dataSourceId, name: c.databaseName, at: Date.now() } satisfies Last,
+    ...(list === MAIN && { [STOPPED]: null }),
+  });
+}
+
+/** The name the database has in Notion now, read with a sync. The list may have been connected elsewhere, or removed, meanwhile. */
+export async function noteDatabaseName(list: ListId, ds: string, name: string): Promise<void> {
+  const is = (c: NotionConfig | null) => c?.dataSourceId === ds && c.databaseName !== name;
+  if (!name || !is(await getConfig(list))) return;
+  await locked('connect', async () => {
+    const got = await browser.storage.local.get([configKey(list), lastKey(list)]), c = (got[configKey(list)] ?? null) as NotionConfig | null, last = got[lastKey(list)] as Last | undefined;
+    if (!is(c) || !(await getLists()).some((l) => l.id === list)) return;
+    await browser.storage.local.set({ [configKey(list)]: { ...c, databaseName: name }, ...(last?.ds === ds && { [lastKey(list)]: { ...last, name } }) });
+  });
+}
 
 // ---- HTTP: spacing + retry
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Before trying again. */
 export const pause = (e: NotionError, attempt: number) => sleep(e.after > 0 ? e.after : 500 * 2 ** (attempt - 1));
-let nextSlot = 0;
-async function slot() {
+/** Per key, as Notion counts: lists with one key share it, others do not wait for each other. */
+const nextSlot = new Map<string, number>();
+async function slot(token: string) {
   const now = Date.now();
-  const at = Math.max(now, nextSlot);
-  nextSlot = at + MIN_GAP_MS;
+  const at = Math.max(now, nextSlot.get(token) ?? 0);
+  nextSlot.set(token, at + MIN_GAP_MS);
   if (at > now) await sleep(at - now);
 }
 
@@ -67,7 +151,7 @@ export async function notionFetch(token: string, method: string, path: string, b
   const read = method === 'GET' || path === '/search' || /\/query(\?|$)/.test(path);
   const once = method === 'PATCH' && path.startsWith('/pages/');
   for (let attempt = 1; ; attempt++) {
-    await slot();
+    await slot(token);
     let res: Response;
     try {
       res = await fetch(API + path, {
@@ -98,9 +182,10 @@ export const testToken = async (token: string): Promise<string> => {
 };
 
 export interface Target { id: string; title: string }
-const titleOf = (o: any): string => {
+/** '': it has none. */
+export const nameOf = (o: any): string => {
   const t = o.title ?? (Object.values(o.properties ?? {}) as any[]).find((p) => p?.type === 'title')?.title;
-  return (Array.isArray(t) ? t.map((x: any) => x.plain_text ?? '').join('') : '') || '(untitled)';
+  return Array.isArray(t) ? t.map((x: any) => x.plain_text ?? '').join('') : '';
 };
 
 /** Pages or databases (data sources) shared with the integration. Each row of a database is a page too: no place for a new database, and it does not count for the limit.
@@ -111,7 +196,7 @@ export async function searchTargets(token: string, kind: 'page' | 'data_source',
   do {
     const r = await notionFetch(token, 'POST', '/search', { filter: { property: 'object', value: kind }, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) });
     const real = r.results.filter((o: any) => kind !== 'page' || !['database_id', 'data_source_id'].includes(o.parent?.type));
-    out.push(...real.map((o: any) => ({ id: o.id, title: titleOf(o) })));
+    out.push(...real.map((o: any) => ({ id: o.id, title: nameOf(o) || '(untitled)' })));
     cursor = r.has_more ? r.next_cursor : undefined;
   } while (cursor && out.length < 500 && !stop());
   return out;
@@ -124,7 +209,7 @@ export async function createDatabase(token: string, pageId: string, name = 'Open
     initial_data_source: { properties: { Name: { title: {} }, ...PROPERTIES } },
   }).catch((e) => {
     if (!(e instanceof NotionError && e.unsure)) throw e;
-    throw new Error('Notion did not confirm the new database, but may have made it. Wait a minute, press Connect again, and choose it from the existing databases. Create another one only if it is not there.');
+    throw new Error('Notion did not confirm the new database, but may have made it. Wait a minute, click Look again, and choose it in the menu. Create another one only if it is not there.');
   });
   const ds = d.data_sources?.[0]?.id;
   if (!ds) throw new Error('Notion created the database but returned no data source id');
@@ -144,5 +229,5 @@ export async function adoptDatabase(token: string, t: Target): Promise<Required<
   }
   if (clash.length) throw new Error(`This database has columns of another type: ${clash.join('; ')}. Rename them or create a new database.`);
   if (Object.keys(missing).length) await notionFetch(token, 'PATCH', `/data_sources/${t.id}`, { properties: missing });
-  return { dataSourceId: t.id, databaseName: t.title };
+  return { dataSourceId: t.id, databaseName: nameOf(ds) || t.title }; // the menu can be older than a new name
 }

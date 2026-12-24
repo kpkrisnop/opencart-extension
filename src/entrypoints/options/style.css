@@ -5,19 +5,76 @@ body > .bar { display: flex; align-items: center; justify-content: space-between
 .settings section { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px 30px; padding: 26px 0 30px; border-top: 1px solid var(--edge); }
 .settings h2 { font-size: 24px; font-weight: 800; font-stretch: 62.5%; line-height: 1.15; }
 .settings label:not(.offer) { display: block; margin: 0 0 6px; font-weight: 600; }
-.settings form + * , .settings #target > label ~ label { margin-top: 22px !important; }
 .settings .help { margin-top: 8px; }
-.settings [role=status]:empty { display: none; }
 .settings [role=status] { font-weight: 600; overflow-wrap: anywhere; }
-#name-form > .btn { margin-top: 14px; }
-#name-msg, #msg { margin-top: 14px !important; }
-#sync-status:not(:empty) { margin-top: 4px; }
-#sync { margin-top: 4px; }
-#token-form { margin-top: 20px; }
-details summary { margin-top: 8px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+.settings p[role=status]:empty { display: none; }
+#name-form > .btn, #name-msg { margin-top: 14px; }
+summary { width: fit-content; margin-top: 8px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 ol.help { padding-left: 20px; }
 .again { padding-top: 22px; border-top: 1px solid var(--edge); }
+.after { margin-top: 12px; }
+[hidden] + .after { margin-top: 0; }
+
+/* A card for each list and key. What it unfolds is grey, with a line between its parts. */
+.cards { border: 1px solid var(--edge); border-bottom: 0; }
+.card { border-bottom: 1px solid var(--edge); background: var(--label); }
+.card > .list-row { grid-template-columns: 12px minmax(0, 1fr) auto 36px; min-height: 64px; padding: 8px 12px 8px 0; border-bottom: 0; }
+.card > .list-row > i { margin: -8px 0; }
+.card > .list-row.open { background: var(--steel); }
+.card > .list-row.new { cursor: default; }
+.card .list-row small { display: block; overflow-wrap: anywhere; }
+.card .list-row.open small:not(.bad) { color: var(--ink); }
+.card.key > .list-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto) 36px; padding-left: 14px; }
+.by { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 10px; font-size: 13px; font-weight: 600; }
+.by small { font-weight: 400; }
+.by > span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.by i { flex: none; align-self: center; width: 12px; height: 12px; margin: 0; }
+.pen { border-color: var(--edge); background-color: var(--label); }
+.pen:hover { background-color: var(--steel); }
+.pen[aria-expanded=true] { border-color: var(--ink); background-color: var(--ink); color: var(--on-ink); }
+.body { border-top: 1px solid var(--edge); background: var(--row); }
+.part { padding: 16px 14px 18px; }
+.part + .part { border-top: 1px solid var(--line); }
+.part h3 { margin: 0 0 10px; font-size: 18px; font-weight: 800; font-stretch: 62.5%; line-height: 1.2; }
+.settings .part > .help:first-child { margin-top: 0; }
+.lead { margin-bottom: 12px; }
+.named { display: flex; justify-content: space-between; gap: 12px; }
+.named span { font-size: 13px; text-align: right; }
+.named .wrong { color: var(--red); }
+.field[aria-invalid=true] { border-color: var(--red); }
+.colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 16px; }
+.colors legend { margin-bottom: 6px; font-weight: 600; }
+.settings .colors label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; cursor: pointer; }
+.colors i { width: 22px; height: 22px; }
+.db, .waits, .acts { margin-top: 16px; }
+.box { margin-top: 12px; padding: 14px; border: 1px solid var(--edge); background: var(--label); }
+.settings .help + label { margin-top: 16px; }
+.settings form .line { flex-wrap: wrap; margin-top: 14px; }
+.part > .line { flex-wrap: wrap; }
+.part > .line > .field { flex-basis: 200px; }
+.part .btn { max-width: 100%; }
+.settings .msg { margin-top: 12px; }
+
+/* A choice that is not applied yet: broken lines and words, no colour. */
+.mark { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px dashed var(--ink); color: var(--ink); font-size: 12px; font-weight: 700; line-height: 18px; }
+.where .mark { margin: 2px 0 0; }
+.field.changed { padding: 0 9px; border: 2px dashed var(--ink); }
+.waits { border: 2px dashed var(--ink); }
+.waits .line { flex-wrap: wrap; margin-top: 10px; }
+.waits .btn, .acts .btn { height: auto; white-space: normal; overflow-wrap: anywhere; }
+/* While it asks, only the question counts. */
+.part:has(> .question) > .waits { display: none; }
+.question .btn { white-space: normal; }
+/* The line of the card says when it was synced, and Sync now is below. Here only what is wrong. */
+.trouble .sync-line { display: none; }
+.trouble .sync { padding: 0; font-size: inherit; }
+.trouble .note { margin-top: 16px; }
+.btn.small { --control: 32px; margin-top: 8px; padding: 0 12px; }
+.btn.flush { margin-left: -16px; }
 @media (max-width: 640px) {
   .settings { padding: 22px 14px 48px; }
   .settings section { grid-template-columns: minmax(0, 1fr); }
+  .card.key > .list-row { grid-template-columns: minmax(0, 1fr) 36px; }
+  .card.key .by { grid-row: 2; grid-column: 1; justify-content: flex-start; }
+  .card.key .pen { grid-row: 1 / 3; grid-column: 2; }
 }

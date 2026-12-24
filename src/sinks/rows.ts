@@ -89,7 +89,6 @@ export const FIELDS: Field[] = [
   { column: 'Product ID', type: 'rich_text', out: (it) => (it.productId === 'unknown' ? '' : clip(it.productId, 2000)), take: (v) => (v.trim() ? { productId: v.trim() } : null) },
   { column: 'Specs', type: 'rich_text', out: (it) => clip(Object.entries(it.specs).map(([k, v]) => `${oneLine(k)}: ${oneLine(v)}`).join('\n'), TEXT_MAX),
     take: (v) => ({ specs: Object.fromEntries(lines(v).map((l) => { const i = l.indexOf(': '); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 2)]; })) }) },
-  { column: 'Aliases', type: 'rich_text', out: (it) => clip(it.aliases.map(oneLine).join('\n'), TEXT_MAX), take: (v) => ({ aliases: lines(v) }) },
   text('Added By', 'addedBy', undefined),
   text('Description', 'description', null, 10_000),
   { column: 'Captured From', type: 'select', out: (it) => it.capturedFrom, take: (v) => { const r = ItemSchema.shape.capturedFrom.safeParse(v); return r.success ? { capturedFrom: r.data } : null; } },
@@ -199,6 +198,8 @@ export const LATE_MS = 5 * 60_000;
 export const edited = (it: Item, row: Row) => FIELDS.filter((f) => row.mine[f.column] !== undefined && row.mine[f.column] !== localKey(f, it)).map((f) => f.column);
 /** Columns whose edit was taken back before it was sent, while Notion got a newer value: that one has to be read again. */
 export const behind = (it: Item, row: Row) => FIELDS.filter((f) => row.missed?.includes(f.column) && row.mine[f.column] === localKey(f, it)).map((f) => f.column);
+/** The same in everything that Notion holds. A comma it took out of a tag is no change. */
+export const alike = (a: Item, b: Item) => FIELDS.every((f) => localKey(f, a) === localKey(f, b));
 /** Whether Notion holds something else than when it was last read. A column not read before says nothing: after an update that would ask for every row. */
 export const differs = (row: Row, page: Page) => FIELDS.some((f) => { const v = page.cells[f.column], was = row.seen[f.column]; return v !== undefined && was !== undefined && keyOf(f, v) !== was; });
 /** Two rows with one Item ID: every computer uses the oldest. */

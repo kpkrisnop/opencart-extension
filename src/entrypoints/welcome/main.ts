@@ -2,7 +2,8 @@ import '@/ui/base.css';
 import '@/ui/forms.css';
 import './style.css';
 import { getYourName } from '@/lib/db';
-import { explain, getConfig, NotionError, type Target } from '@/sinks/notion';
+import { MAIN } from '@/lib/lists';
+import { explain, getConfig, type Target } from '@/sinks/notion';
 import type { Message } from '@/lib/messages';
 import { act, connector, syncAll, type Found } from '@/ui/connect';
 import { mountName } from '@/ui/name';
@@ -18,7 +19,7 @@ let again = 0;
 let shared = false;
 /** What is stored decides which step is open, so the page goes on where it was left. */
 async function draw() {
-  const name = await getYourName(), c = await getConfig();
+  const name = await getYourName(), c = await getConfig(MAIN);
   shared = !!c?.token && !!c.dataSourceId;
   if (shared && again === 2) again = 0; // connected in Settings meanwhile
   const skipped = !!(await browser.storage.local.get(SKIPPED))[SKIPPED];
@@ -58,7 +59,7 @@ async function reopen(step: number, field: HTMLElement) {
   field.focus();
 }
 
-const countAgain = mountName($<HTMLFormElement>('name-form'), $('name-msg'), next, (n) => {
+const countAgain = mountName(MAIN, $<HTMLFormElement>('name-form'), $('name-msg'), next, (n) => {
   $('name-left').textContent = n ? `${n} older ${n === 1 ? 'item here has' : 'items here have'} no name. If you saved ${n === 1 ? 'it' : 'them'}, click Change.` : '';
 });
 $('change-name').onclick = () => { $('name-msg').textContent = ''; reopen(1, $('opencart-your-name')); };
@@ -79,7 +80,9 @@ for (const w of ways) w.onchange = drawWay;
 let found: Found | null = null;
 const LOOKING = 'Looking for the lists this key opens…';
 const notion = connector({
+  list: MAIN,
   kinds: ['data_source'],
+  msg,
   show(_, f) {
     found = f;
     if (f === 'looking') msg.textContent = LOOKING;
@@ -87,7 +90,7 @@ const notion = connector({
     showFound();
   },
   stored: draw,
-  say: (news) => { msg.textContent = explain(plain(news)); },
+  say: (news) => { msg.textContent = explain(news); },
   draft: true,
 });
 
@@ -128,11 +131,8 @@ function showFound() {
   }
 }
 
-/** Settings is not where the key is entered now. */
-const plain = (e: unknown) => (e instanceof NotionError && e.status === 401 ? new Error('Notion does not accept this key. Check that you copied all of it, then paste it again.') : e);
-const plainly = (e: unknown) => { throw plain(e); };
 const connect = (btn: HTMLButtonElement, typed: string) => act(btn, msg, 'Checking the key…', async () => {
-  const ws = await notion.connect(typed).catch(plainly);
+  const ws = await notion.connect(typed);
   if (ws === null) return null;
   tokenIn.value = '';
   foundBox.querySelector<HTMLElement>('select, button')?.focus();
@@ -144,11 +144,11 @@ $('key-form').addEventListener('submit', (e) => {
 });
 
 const use = (btn: HTMLButtonElement, t: Target) => act(btn, msg, 'Setting up the list…', async () => {
-  if (!(await notion.use(t).catch(plainly))) return null;
+  if (!(await notion.use(t))) return null;
   await next();
   const say = $('sync-msg');
   say.textContent = 'Loading the shared list. This can take a few minutes. You can go on.';
-  syncAll().then((r) => r.error ?? `The list is loaded: ${r.synced} item${r.synced === 1 ? '' : 's'}.`, explain).then((text) => {
+  syncAll(MAIN).then((r) => r.error ?? `The list is loaded: ${r.synced} item${r.synced === 1 ? '' : 's'}.`, explain).then((text) => {
     if (shared) say.textContent = text; // else: disconnected meanwhile
     countAgain();
   });
@@ -156,9 +156,7 @@ const use = (btn: HTMLButtonElement, t: Target) => act(btn, msg, 'Setting up the
 });
 
 $('skip').onclick = async () => {
-  notion.stop();
-  // A key entered here and not used is taken away. One from Settings stays.
-  if ((await getConfig())?.draft) await notion.disconnect();
+  await notion.skip(); // a key entered here and not used is taken away, one from Settings stays
   found = null;
   showFound();
   tokenIn.value = msg.textContent = '';

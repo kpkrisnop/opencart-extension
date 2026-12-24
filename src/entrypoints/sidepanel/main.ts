@@ -1,3 +1,8 @@
 import { mountApp } from '@/ui/app';
+import { listOfPage } from '@/ui/lists';
+import { mountMoveNotes } from '@/ui/move';
+import { mountUpdate } from '@/ui/update';
 
-mountApp(document.getElementById('root')!, { compact: true });
+listOfPage().then((list) => mountApp(document.getElementById('root')!, { compact: true, list }));
+mountMoveNotes();
+mountUpdate();

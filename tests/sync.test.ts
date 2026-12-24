@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item } from '../src/lib/schema';
 import { ItemSchema } from '../src/lib/schema';
-import { FIELDS, jpg, PROPERTIES } from '../src/sinks/rows';
+import { FIELDS, jpg, PROPERTIES, toProperties } from '../src/sinks/rows';
 import { cell, NotionSim, plain } from './notion-sim';
 import { computer, go, line, type Computer } from './sync-client';
 
@@ -60,7 +60,7 @@ describe('a new computer', () => {
   });
   it('gets a complete item, and sees that the product is already on the list', async () => {
     const full = line('1', { id: 'uuid-1', productKey: '', productId: '99', name: 'Pipe', variants: [{ name: 'Size', value: 'M' }, { name: 'Color', value: 'Red' }], qty: 2.5, originalPrice: 150, sku: 'SKU-1', seller: 'Shop A',
-      description: 'long\ntext', specs: { Weight: '1 kg', 'Inner: size': '2' }, tags: ['a', 'b'], notes: 'two\nlines', aliases: ['tube', 'ท่อ'], addedBy: 'Som', priceBy: 'Dad', status: 'bought', capturedFrom: 'cart' });
+      description: 'long\ntext', specs: { Weight: '1 kg', 'Inner: size': '2' }, tags: ['a', 'b'], notes: 'two\nlines', addedBy: 'Som', priceBy: 'Dad', status: 'bought', capturedFrom: 'cart' });
     const { productKey } = await import('../src/lib/merge');
     full.productKey = productKey(full.site, full.productId, full.variants);
     const [, b] = await pair(full);
@@ -374,10 +374,34 @@ describe('rows edited by hand', () => {
     expect(writes()).toEqual([]);
   });
   it('cleared cells clear the item, once both sides knew the value', async () => {
-    const [a] = await pair(line('1', { notes: 'n', aliases: ['x'] }));
-    notion.edit(page('1'), { Notes: cell.text(''), Project: cell.select(null), Tags: cell.tags(), Price: cell.number(null), Aliases: cell.text('') });
+    const [a] = await pair(line('1', { notes: 'n' }));
+    notion.edit(page('1'), { Notes: cell.text(''), Project: cell.select(null), Tags: cell.tags(), Price: cell.number(null) });
     await go(a.open());
-    expect(await a.item('1')).toMatchObject({ notes: '', project: null, tags: [], price: null, aliases: [] });
+    expect(await a.item('1')).toMatchObject({ notes: '', project: null, tags: [], price: null });
+  });
+  it('a column "Aliases" of 1.7.0 is left alone, and a new database gets none', async () => {
+    expect(source().columns.map((c) => c.name)).not.toContain('Aliases');
+    const old = notion.addSource({ Name: { title: {} }, ...PROPERTIES, Aliases: { rich_text: {} } }).id;
+    const own = notion.addRow(old, { ...toProperties(line('1')), Aliases: cell.text('tube') });
+    const c = await computer();
+    await c.connect(old);
+    await go(c.open());
+    expect(await c.item('1')).toMatchObject({ aliases: [] });
+    await go((await c.edit('1', { qty: 7, aliases: ['mine'] }))());
+    await go((await c.save(line('2', { aliases: ['two'] })))());
+    expect(notion.calls.filter((x: any) => JSON.stringify(x).includes('Aliases'))).toEqual([]);
+    expect(notion.sources.get(old)!.columns.map((x) => x.name)).toContain('Aliases');
+    expect(notion.show(own).properties).toMatchObject({ Qty: { number: 7 }, Aliases: { rich_text: [{ text: { content: 'tube' } }] } });
+    expect(await c.item('1')).toMatchObject({ aliases: ['mine'] });
+  });
+  it('a column that someone removed before the update from 1.7.0 does not come back', async () => {
+    const [a] = await pair(line('1'));
+    expect(((await a.m.getState(ds)) as any).added).toBe(24); // the number 1.7.0 stored
+    source().columns.splice(source().columns.findIndex((c) => c.name === 'SKU'), 1);
+    notion.calls.length = 0;
+    await go(a.open());
+    expect(writes()).toEqual([]);
+    expect(source().columns.map((c) => c.name)).not.toContain('SKU');
   });
   it('a price changed in Notion joins the price history', async () => {
     const [a] = await pair(line('1'));

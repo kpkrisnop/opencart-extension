@@ -29,7 +29,11 @@ html:has(.shell) { scroll-padding-top: 72px; }
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 5px var(--pad); border: solid var(--edge); border-width: 1px 0; background: var(--steel); }
 .bulk .btn { --control: 32px; padding: 0 12px; font-size: 13px; }
 .bulk select.btn { padding-right: 28px; }
-.bulk .btn.ghost:hover { background: var(--shelf); }
+.bulk .btn.ghost:hover { background-color: var(--shelf); } /* not "background": a menu keeps its arrow */
+.sorter { display: flex; margin-left: auto; }
+.sorter .btn { padding-inline: 8px; font-weight: 600; }
+.sorter select.btn { field-sizing: content; padding-right: 26px; background-position: right 4px center; }
+.selall:has(+ .sorter) { margin-right: 0; }
 .bulk .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .bulk .pk { width: 210px; max-width: 100%; }
 .bulk .pk-box { min-height: 32px; padding: 2px 6px; }
@@ -38,8 +42,9 @@ html:has(.shell) { scroll-padding-top: 72px; }
 .confirm p { flex: 1 1 260px; }
 .notice { padding: 10px var(--pad); border-bottom: 1px solid var(--line); background: var(--label); overflow-wrap: anywhere; }
 .notice:empty { display: none; }
-/* It never takes a click meant for the line under it. */
+/* It never takes a click meant for the line under it, except with Undo in it. */
 .notice.toast { position: fixed; z-index: 40; left: 50%; bottom: 20px; translate: -50%; width: max-content; max-width: min(560px, calc(100vw - 24px)); border: 0; padding: 11px 16px; background: var(--ink); color: var(--on-ink); font-weight: 600; pointer-events: none; }
+.notice.toast:has(.undo) { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 16px; pointer-events: auto; }
 
 .row { reading-flow: grid-rows; display: grid; grid-template-columns: 18px 148px minmax(0, 1fr) minmax(60px, 170px) 44px 60px 124px 32px; gap: 0 14px; align-items: center; min-height: 67px; padding: 8px calc(var(--pad) - 8px) 8px var(--pad); border-bottom: 1px solid var(--line); background: var(--row); }
 /* Bought and dropped lines step back. */
@@ -120,6 +125,7 @@ html:has(.shell) { scroll-padding-top: 72px; }
 .tip-low { font-weight: 800; }
 
 /* Gallery: cards side by side without gaps, so their ledges make one shelf. Dense: the cards after an open editor fill the line above it. */
+.list:focus { outline: none; } /* only so that Tab goes on from here */
 .list.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); grid-auto-flow: dense; gap: 18px 0; margin: 16px var(--pad) 32px; }
 .card { position: relative; display: flex; flex-direction: column; min-width: 0; margin-left: -1px; padding-bottom: 10px; border: 1px solid var(--line); background: var(--row); }
 .card:is(.sel, .editing)::after { content: ""; position: absolute; inset: -1px; border: 3px solid var(--ink); pointer-events: none; }
@@ -215,3 +221,32 @@ html:has(.shell) { scroll-padding-top: 72px; }
 /* The buttons need the room of the name. The mark stays, and the name stays readable for a screen reader. */
 @media (max-width: 379px) { .shell .brand { display: flex; align-items: center; font-size: 0; } }
 @media (prefers-reduced-motion: reduce) { .old { transition: none; } }
+
+/* Several lists: the line on top and the button in the colour of this one. The line and the name stay in view, because the colour alone says nothing. */
+.many::before { content: ""; position: sticky; top: 0; z-index: 4; display: block; height: 5px; background: var(--lc); }
+.many .bar { top: 5px; gap: 0 20px; }
+.many .tab { padding: 0 11px; }
+.many .lists { max-width: 200px; }
+.ask-leave { width: min(440px, calc(100vw - 24px)); padding: 18px; border: 2px solid var(--ink); background: var(--label); color: var(--ink); overflow-wrap: anywhere; }
+.ask-leave::backdrop { background: color-mix(in srgb, var(--bar) 60%, transparent); }
+.ask-leave h2 { font-size: 24px; font-weight: 800; font-stretch: 62.5%; line-height: 1.15; }
+.ask-leave p { margin: 8px 0 16px; }
+.ask-leave .line { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1240px) {
+  .many .bar { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "brand list actions" "tabs tabs find"; gap: 0 16px; }
+  .many .lists { grid-area: list; align-self: center; max-width: 330px; }
+  html:has(.many) { scroll-padding-top: 116px; }
+}
+/* Too narrow for it beside the name: a band of its own, as in the popup. It stays when the row above scrolls away. */
+@media (max-width: 760px) {
+  .many .bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "brand actions" "list list" "tabs tabs" "find find"; top: -43px; }
+  .many .tab { padding: 0 5px; }
+  .many .lists { max-width: none; margin: 0 -2px 0 -12px; }
+  .many .list-btn { width: 100%; height: 40px; padding: 0 12px; }
+  .many .list-btn b { flex: 1; text-align: left; }
+  .many .list-menu { width: 100%; max-width: none; }
+  html:has(.many) { scroll-padding-top: 130px; }
+}
+.asked:not(:empty) { padding: 10px var(--pad); border-bottom: 1px solid var(--line); }
+.many .bulk .lists { max-width: none; margin: 0; }
+.many .bulk .list-menu { width: 330px; max-width: calc(100vw - 16px); }

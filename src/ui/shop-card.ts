@@ -1,5 +1,6 @@
 import type { Item } from '../lib/schema';
 import { variantText } from '../lib/variants';
+import type { CardFont } from './card-font';
 import { fitOf, labelOf, pieces, type Piece } from './label';
 
 /** What the card on a shop's page says. The price is written here, so that the injected part needs nothing from outside. */
@@ -21,17 +22,18 @@ export function cardData(it: Item): CardData {
 
 /** Injected into the shop's page, so it is self-contained: no imports, nothing from outside the function.
  *  Its CSS is a copy of colours in base.css (tests/shop-card.test.ts compares them). The shop's CSS cannot reach into the shadow root, and a
- *  style sheet object, unlike a style element or a picture, is not subject to the shop's content rules. Only generic font names: a shop can
- *  give any other name to a font of its own, which would then be loaded. */
-export function showCard(d: CardData) {
+ *  style sheet object, unlike a style element or a picture, is not subject to the shop's content rules. Neither is a font made from bytes. It
+ *  gets a new name for each card, and besides it only generic names stand here: a shop can give any name it knows to a font of its own. */
+export function showCard(d: CardData, font: CardFont = []) {
   document.getElementById('opencart-overlay')?.remove();
+  const family = 'c' + crypto.getRandomValues(new Uint32Array(2)).join('');
   const css = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
     .card {
       --row: #eef0f2; --label: #ffffff; --steel: #c8cfd5; --line: #b4bcc3; --edge: #6c767f; --ink: #101214; --mute: #4a535b;
       --bar: #101214; --on-bar: #ffffff; --low: #ffd80a; --on-low: #101214; --red: #a5160e;
       display: flex; flex-direction: column; width: min(236px, calc(100vw - 24px)); max-height: 60vh; border: 1px solid var(--edge);
-      background: var(--row); color: var(--ink); font: 400 13px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: left; overflow-wrap: anywhere;
+      background: var(--row); color: var(--ink); font: 400 13px/1.4 ${family}, system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: left; overflow-wrap: anywhere;
     }
     :host::before, :host::after { content: none !important; display: none !important; }
     .bar { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 10px; background: var(--bar); color: var(--on-bar); font-size: 14px; font-weight: 800; }
@@ -91,7 +93,9 @@ export function showCard(d: CardData) {
   const close = el('button', 'close', drawing('0 0 20 20', ['M5 5l10 10M15 5L5 15', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2' }]));
   close.type = 'button';
   close.setAttribute('aria-label', 'Close');
-  close.onclick = () => host.remove();
+  const faces = font.map(({ data, range }) => new FontFace(family, Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), { weight: '100 900', unicodeRange: range }));
+  const leave = () => { host.remove(); faces.forEach((f) => document.fonts.delete(f)); };
+  close.onclick = leave;
   const name = el('p', 'name', d.name);
   name.title = d.name;
   const qty = el('b', d.qty ? '' : 'none', d.qty ? String(d.qty) : 'Not known');
@@ -109,7 +113,8 @@ export function showCard(d: CardData) {
   card.setAttribute('aria-label', 'Saved in OpenCart');
   card.setAttribute('role', 'status'); // read out without taking the focus
   // Only while the focus is in the card: elsewhere the key belongs to the shop.
-  card.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); host.remove(); } };
+  card.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); leave(); } };
   root.append(card);
+  for (const f of faces) { document.fonts.add(f); f.loaded.catch(() => {}); } // not readable: the system font
   document.body.append(host); // the focus stays where it is
 }

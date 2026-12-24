@@ -1,17 +1,22 @@
 import { COLORS, choiceKey, getNotionColors, setNotionColors, type Color, type NotionColors } from '../lib/choices';
-import { db } from '../lib/db';
+import { dbOf, type OpenCartDB } from '../lib/db';
+import { getList, getLists, known, listKey, MAIN, removedLists, type List, type ListId } from '../lib/lists';
 import type { Item } from '../lib/schema';
-import { explain, getConfig, NotionError, notionFetch, pause, type NotionConfig } from './notion';
+import { explain, getConfig, getStop, lastKey, leftBy, nameOf, noteDatabaseName, NotionError, notionFetch, pause, settleClash, type Last, type NotionConfig, type Stop } from './notion';
 import { agree, behind, differs, edited, FIELDS, ITEM_ID, LATE_MS, merge, older, PROPERTIES, readPage, toCells, toProperties, typeOf, type Page, type Row, type Sent } from './rows';
 
-// Two-way sync with one Notion database. One pass: check the columns, send deletes, read what changed, send local edits.
+// Two-way sync of a list with its Notion database. One pass: check the columns, send deletes, read what changed, send local edits.
+// Each list has its own passes, queue and key. A pass holds the database, key and Notion database of one list from beginning to end.
 
 const OVERLAP_MS = 2 * 60_000; // Notion rounds edit times to the minute, and its index can be a little behind
 const LIST_EVERY_MS = 5 * 60_000;
-const PENDING = 'pendingSync';
+/** How often a list that nobody looks at is tried again while it has changes to send. */
+const OTHERS_EVERY_MS = 5 * 60_000;
 
-/** Per database, in extension storage. */
+/** Per Notion database, in extension storage. */
 export interface SyncState {
+  /** The list that was last synced with it. Missing: the first one. */
+  list?: ListId;
   /** Per column its id in Notion. Another id is another, new column. */
   cols: Record<string, string>;
   /** The missing columns were added for this many known columns. Done once, so that a column someone removes is not forced back. */
@@ -33,23 +38,33 @@ export const STATE = 'notionSync:';
 export const getState = async (ds: string): Promise<SyncState> => ({ cols: {}, missing: [], failed: [], ...((await browser.storage.local.get(STATE + ds))[STATE + ds] as object | undefined) });
 const setState = (ds: string, st: SyncState) => browser.storage.local.set({ [STATE + ds]: st });
 /** After connecting: read everything again. */
-export const startOver = async (ds: string) => setState(ds, { cols: (await getState(ds)).cols, missing: [], failed: [] });
+export async function startOver(list: ListId, ds: string) {
+  await known(list);
+  // What was deleted while this list wrongly used the database of another one must not go to the trash there.
+  if ((await getStop(list))?.ds === ds) await dbOf(list).deleted.where('ds').equals(ds).delete();
+  await setState(ds, { ...(list !== MAIN && { list }), cols: (await getState(ds)).cols, missing: [], failed: [] });
+}
 
 // ---- The queue: lines changed here. It matters only until a line has a stored copy; after that the copy shows what was edited.
 
-// Storage has no atomic update, so changes to the queue run one after another.
-let lock: Promise<unknown> = Promise.resolve();
-function pending(change?: (ids: string[]) => string[]): Promise<string[]> {
-  const run = lock.then(async () => {
-    const ids = ((await browser.storage.local.get(PENDING))[PENDING] ?? []) as string[];
+// Storage has no atomic update, so changes to the queue of a list run one after another.
+const locks = new Map<ListId, Promise<unknown>>();
+function pending(list: ListId, change?: (ids: string[]) => string[]): Promise<string[]> {
+  const key = listKey('pendingSync', list);
+  const run = (locks.get(list) ?? Promise.resolve()).then(async () => {
+    const ids = ((await browser.storage.local.get(key))[key] ?? []) as string[];
     if (!change) return ids;
+    if (!(await getList(list))) { await browser.storage.local.remove(key); return []; } // removed
     const next = [...new Set(change(ids))];
-    await browser.storage.local.set({ [PENDING]: next });
+    await browser.storage.local.set({ [key]: next });
     return next;
   });
-  lock = run.catch(() => {});
+  locks.set(list, run.catch(() => {}));
   return run;
 }
+
+/** Changed here. Stored, so it holds until these lines are in Notion, also over failed syncs and a stopped worker. */
+export const queue = (list: ListId, ids: string[]) => pending(list, (p) => [...p, ...ids]);
 
 // ---- Rows being made: from before the request until the row is known here, also over a stopped worker. Only a pass writes this.
 
@@ -60,23 +75,59 @@ const creating = async (ds: string, id: string) => (await browser.storage.local.
 /** Without the two long texts: nobody edits them here, and storage is small. */
 async function setCreating(ds: string, id: string, { Description, Specs, ...keys }: Record<string, string>) {
   await browser.storage.local.set({ [creatingKey(ds, id)]: { at: new Date().toISOString(), keys } satisfies Sent });
-  // Rings once, when the row can be made again, also with every list closed. The next line moves it on.
+  // Rings once, when the row can be made again, also with every list closed. The next line, of whichever list, moves it on.
   await browser.alarms.create(ALARM, { delayInMinutes: LATE_MS / 60_000 + 0.5 });
 }
 const madeOrGone = (ds: string, id: string) => browser.storage.local.remove(creatingKey(ds, id));
 /** What was sent can still appear. */
 const maybeMade = (s: Sent | undefined) => !!s && Math.abs(Date.now() - Date.parse(s.at)) < LATE_MS;
 
-/** Ids whose current state is not in this database yet, deletes included. */
-export async function waiting(ds: string): Promise<string[]> {
+/** Ids of this list whose current state is not in this Notion database yet, deletes included. */
+export async function waiting(list: ListId, ds: string): Promise<string[]> {
+  const db = dbOf(list);
   const [items, rows, deleted] = await Promise.all([db.items.toArray(), db.rows.where('ds').equals(ds).toArray(), db.deleted.where('ds').equals(ds).toArray()]);
   const known = new Map(rows.map((r) => [r.id, r]));
   return [...items.filter((it) => { const r = known.get(it.id); return !r || edited(it, r).length; }).map((it) => it.id), ...deleted.map((d) => d.id)];
 }
 
+/** The database this list was with last. What was synced after OpenCart stored that is newer: 1.6.1 stores only the sync. */
+export async function lastWith(list: ListId): Promise<Last | undefined> {
+  const all = await browser.storage.local.get(null);
+  const synced = Object.entries(all).filter(([k, st]) => k.startsWith(STATE) && (st as SyncState).tried && ((st as SyncState).list ?? MAIN) === list)
+    .map(([k, st]) => ({ ds: k.slice(STATE.length), at: (st as SyncState).tried! }));
+  const stored = all[lastKey(list)] as Last | undefined;
+  return [...(stored ? [stored] : []), ...synced].reduce<Last | undefined>((a, b) => (a && a.at >= b.at ? a : b), undefined);
+}
+
+/** Another list of this computer whose content can be in this data source: it was the last to use it, or was connected to it before it went elsewhere. */
+export async function usedBy(list: ListId, ds: string): Promise<List | undefined> {
+  const left = await leftBy(list, ds), st = (await browser.storage.local.get(STATE + ds))[STATE + ds] as SyncState | undefined, id = st?.list ?? MAIN;
+  return left ?? (st && id !== list ? getList(id) : undefined);
+}
+
+/** How many lines of this list are new or changed for this data source, although the list belongs to another one or another list used it last.
+ *  0: nothing to ask.
+ *  ds: undefined for a database that is still to be made. made: OpenCart made it for this list, so nobody else has anything in it. */
+export async function fromElsewhere(list: ListId, ds?: string, made = !ds): Promise<number> {
+  const db = dbOf(list), stop = await getStop(list), now = (await getConfig(list))?.dataSourceId;
+  if (now && now === ds) return 0; // only set up again
+  const ids = (await db.items.toCollection().primaryKeys()) as string[];
+  if (stop && stop.ds === ds) return ids.length; // the database of another list: rows there prove nothing
+  const last = await lastWith(list);
+  const other = !!ds && !!(await leftBy(list, ds));
+  if (!stop && !other && ds && last?.ds === ds && !last.taken) return 0; // back to its own
+  const all = new Set(ids);
+  // Never connected. A person with one list expects its items to go there. With several, or after one was removed, this one can be the private one.
+  const several = !made && ((await getLists()).length > 1 || (await removedLists()).length > 0);
+  if (!several && !stop && !now && !last && !(ds && (await usedBy(list, ds))) && !(await db.rows.filter((r) => r.ds !== ds && all.has(r.id)).count())) return 0;
+  return ds ? (await waiting(list, ds)).filter((id) => all.has(id)).length : ids.length; // waiting deletes copy nothing
+}
+
 // ---- One pass
 
 interface Pass {
+  list: ListId;
+  db: OpenCartDB;
   ds: string;
   st: SyncState;
   startedAt: string;
@@ -104,7 +155,8 @@ async function checkColumns(p: Pass) {
   const path = `/data_sources/${p.ds}`;
   let source = await p.api('GET', path);
   if (source.in_trash) throw new NotionError(404, 'in_trash', '');
-  const total = Object.keys(PROPERTIES).length;
+  await noteDatabaseName(p.list, p.ds, nameOf(source)); // it can be renamed in Notion, and this answer has the name anyway
+  const total = Object.keys(PROPERTIES).length + 1; // + "Aliases", known until 1.7.0: with a lower number a column that someone removed would come back
   if (p.st.added !== total) {
     const absent = Object.entries(PROPERTIES).filter(([c]) => !source.properties[c]);
     if (absent.length) {
@@ -115,7 +167,7 @@ async function checkColumns(p: Pass) {
     await setState(p.ds, p.st);
   }
   const have = source.properties as Record<string, any>;
-  if (have[ITEM_ID]?.type !== 'rich_text') throw new Error('The column "Item ID" is missing in Notion, so rows cannot be matched. Rename it back, or choose the database again in Settings.');
+  if (have[ITEM_ID]?.type !== 'rich_text') throw new Error('The column "Item ID" is missing in Notion, so rows cannot be matched. Rename it back, or click Add missing columns in Settings.');
   p.title = Object.keys(have).find((k) => have[k].type === 'title') ?? 'Name';
 
   const columns = FIELDS.slice(1).map((f) => f.column);
@@ -127,7 +179,7 @@ async function checkColumns(p: Pass) {
   const replaced = ok.filter((c) => p.st.cols[c] && p.st.cols[c] !== have[c].id);
   // The same after its type was changed and changed back: Notion can lose the values. "mine" stays, it shows what was edited here meanwhile.
   const back = ok.filter((c) => wasMissing.includes(c));
-  if (replaced.length || back.length) await db.rows.where('ds').equals(p.ds).modify((r: Row) => {
+  if (replaced.length || back.length) await p.db.rows.where('ds').equals(p.ds).modify((r: Row) => {
     for (const c of [...back, ...replaced]) delete r.sent?.keys[c];
     for (const c of back) delete r.seen[c];
     for (const c of replaced) { delete r.seen[c]; delete r.mine[c]; }
@@ -140,7 +192,7 @@ async function checkColumns(p: Pass) {
   const colors = (c: string): Record<string, Color> => Object.fromEntries((have[c]?.[have[c].type]?.options ?? [])
     .filter((o: any) => COLORS.includes(o?.color)).map((o: any) => [choiceKey(String(o.name)), o.color]));
   const next: NotionColors = { tags: colors('Tags'), projects: colors('Project') };
-  if (JSON.stringify(next) !== JSON.stringify(await getNotionColors())) await setNotionColors(next);
+  if (JSON.stringify(next) !== JSON.stringify(await getNotionColors(p.list))) await setNotionColors(p.list, next);
 }
 
 async function* query(p: Pass, body: object, params = '') {
@@ -163,26 +215,26 @@ const getPage = async (p: Pass, id: string) => readPage(await p.api('GET', '/pag
 
 /** Store what a row holds now. The item is read inside the transaction, so an edit made while Notion answered is seen. sent: the keys of what was just written to it. */
 async function apply(p: Pass, page: Page, { force = false, sent }: { force?: boolean; sent?: Record<string, string> } = {}) {
-  const queued = await pending(), made = await creating(p.ds, page.itemId);
-  const stored = await db.transaction('rw', db.items, db.rows, db.deleted, async () => {
+  const queued = await pending(p.list), made = await creating(p.ds, page.itemId);
+  const stored = await p.db.transaction('rw', p.db.items, p.db.rows, p.db.deleted, async () => {
     const at: [string, string] = [p.ds, page.itemId];
-    const old = await db.rows.get(at);
-    if (await db.deleted.get(at)) {
+    const old = await p.db.rows.get(at);
+    if (await p.db.deleted.get(at)) {
       // Deleted while its row was being made: sendDeletes needs the page, a search may not show it yet.
-      if (!old && sent) await db.rows.put({ ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} });
+      if (!old && sent) await p.db.rows.put({ ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} });
       return;
     }
     if (old && old.pageId !== page.id && !force && !older(page, { created: old.created, id: old.pageId })) return;
     if (old && old.pageId === page.id && page.edited < old.edited) return; // an old answer
-    const item = await db.items.get(page.itemId);
+    const item = await p.db.items.get(page.itemId);
     const fresh: Row = { ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} };
     // made: our own row, whose answer was lost. What differs from what was sent was changed since, here or there.
     const base = sent ? agree(old ?? fresh, page, sent) : made ? { ...fresh, sent: made } : old;
     const changedHere = item && (queued.includes(item.id) || item.updatedAt >= p.startedAt);
     const next = merge(item, base, page, p.ds, changedHere ? (item.updatedAt.slice(0, 16) >= page.edited.slice(0, 16) ? 'newer' : 'older') : undefined);
     // Written only when something changed: every write redraws the open lists.
-    if (next.item !== item) await db.items.put(next.item);
-    if (JSON.stringify(next.row) !== JSON.stringify(old)) await db.rows.put(next.row);
+    if (next.item !== item) await p.db.items.put(next.item);
+    if (JSON.stringify(next.row) !== JSON.stringify(old)) await p.db.rows.put(next.row);
     return true;
   });
   if (made && stored) await madeOrGone(p.ds, page.itemId);
@@ -199,7 +251,7 @@ async function readChanges(p: Pass) {
       if (page.edited > last) last = page.edited;
       if (!page.itemId.trim() || page.trashed) continue;
       await each(p, page.itemId, String(page.cells.Name ?? ''), async () => {
-        const row = await db.rows.get([p.ds, page.itemId]);
+        const row = await p.db.rows.get([p.ds, page.itemId]);
         // The same minute but other values: a newer edit, or an answer from before our own. The page itself knows.
         if (p.gone.has(page.id) || (row?.pageId === page.id && page.edited === row.edited && differs(row, page))) page = await getPage(p, page.id);
         if (!page.trashed) await apply(p, page);
@@ -233,9 +285,9 @@ async function removeTrashed(p: Pass, id: string) {
   const [other] = await find(p, id);
   if (other) return apply(p, other, { force: true });
   if (!(await databaseInUse(p))) throw new NotionError(404, 'in_trash', '');
-  await db.transaction('rw', db.items, db.rows, async () => {
-    await db.items.delete(id);
-    await db.rows.delete([p.ds, id]);
+  await p.db.transaction('rw', p.db.items, p.db.rows, async () => {
+    await p.db.items.delete(id);
+    await p.db.rows.delete([p.ds, id]);
   });
 }
 
@@ -248,21 +300,21 @@ async function lookForTrashed(p: Pass) {
     for (const raw of pages) {
       listed.add(raw.id);
       const { itemId: id, created, edited: at } = readPage(raw, p.title);
-      if (!id.trim() || (await db.deleted.get([p.ds, id]))) continue;
+      if (!id.trim() || (await p.db.deleted.get([p.ds, id]))) continue;
       if (ids.has(id)) double.add(id);
       ids.add(id);
-      const row = await db.rows.get([p.ds, id]);
+      const row = await p.db.rows.get([p.ds, id]);
       // Taken when it is unknown here: restored from the trash, or removed here while Notion was not connected. Its edit time can be old.
       // Or edited later than known here: missed by the read before, because of a slow index or an error.
-      if (row && (row.pageId === raw.id ? at <= row.edited && (await db.items.get(id)) : !older({ created, id: raw.id }, { created: row.created, id: row.pageId }))) continue;
+      if (row && (row.pageId === raw.id ? at <= row.edited && (await p.db.items.get(id)) : !older({ created, id: raw.id }, { created: row.created, id: row.pageId }))) continue;
       await each(p, id, '', async () => { const page = await getPage(p, raw.id); if (!page.trashed) await apply(p, page); });
     }
   }
-  p.st.double = (await db.items.bulkGet([...double])).filter((it) => !!it).map((it) => it.name);
+  p.st.double = (await p.db.items.bulkGet([...double])).filter((it) => !!it).map((it) => it.name);
   // ponytail: above 10,000 rows Notion cuts the list off, and trashed rows are then not noticed.
   if (all) {
-    for (const row of await db.rows.where('ds').equals(p.ds).toArray()) {
-      const item = listed.has(row.pageId) ? undefined : await db.items.get(row.id);
+    for (const row of await p.db.rows.where('ds').equals(p.ds).toArray()) {
+      const item = listed.has(row.pageId) ? undefined : await p.db.items.get(row.id);
       if (!item) continue;
       await each(p, row.id, item.name, async () => {
         const page = await getPage(p, row.pageId).catch((e) => { if (e instanceof NotionError && [403, 404].includes(e.status)) return null; throw e; });
@@ -297,11 +349,18 @@ async function trash(p: Pass, id: string) {
 }
 
 async function sendDeletes(p: Pass) {
-  for (const { id } of await db.deleted.where('ds').equals(p.ds).toArray()) {
+  for (const { id } of await p.db.deleted.where('ds').equals(p.ds).toArray()) {
     await each(p, id, 'a deleted item', async () => {
-      if (!(await db.items.get(id))) { // else: an import brought it back
-        const row = await db.rows.get([p.ds, id]);
+      if (!(await p.db.items.get(id))) { // else: an import brought it back
+        const row = await p.db.rows.get([p.ds, id]);
         const pages = new Set([...(row ? [row.pageId] : []), ...(await find(p, id)).map((x) => x.id)]);
+        // Undo of a move can come at any moment. With the note it takes away that the row was to go; once that was sent, the note stays and Undo knows.
+        const goes = !pages.size || (await p.db.transaction('rw', p.db.items, p.db.deleted, async () => {
+          if ((await p.db.items.get(id)) || !(await p.db.deleted.get([p.ds, id]))) return false;
+          await p.db.deleted.put({ ds: p.ds, id, sent: true });
+          return true;
+        }));
+        if (!goes) return;
         for (const page of pages) {
           await trash(p, page);
           p.gone.add(page);
@@ -310,9 +369,10 @@ async function sendDeletes(p: Pass) {
         if (!pages.size && maybeMade(await creating(p.ds, id))) return;
         await madeOrGone(p.ds, id);
       }
-      await db.transaction('rw', db.rows, db.deleted, async () => {
-        await db.rows.delete([p.ds, id]);
-        await db.deleted.delete([p.ds, id]);
+      await p.db.transaction('rw', p.db.rows, p.db.deleted, async () => {
+        if (!(await p.db.deleted.get([p.ds, id]))) return; // undone since this pass began
+        await p.db.rows.delete([p.ds, id]);
+        await p.db.deleted.delete([p.ds, id]);
       });
     });
   }
@@ -322,7 +382,7 @@ async function sendDeletes(p: Pass) {
 async function create(p: Pass, id: string) {
   // Made before with an unknown outcome: the row can still appear. The line stays queued, and every pass looks for it.
   if (maybeMade(await creating(p.ds, id))) return;
-  const item = await db.items.get(id);
+  const item = await p.db.items.get(id);
   if (!item) return;
   const { [ITEM_ID]: itemId } = toProperties(item);
   const { properties, keys } = toCells(item, p.usable, p.title);
@@ -345,7 +405,7 @@ async function sendItem(p: Pass, id: string) {
   const at: [string, string] = [p.ds, id];
   // Each attempt reads the row again: what others changed meanwhile must not be overwritten.
   for (let attempt = 1; ; attempt++) {
-    const known = await db.rows.get(at);
+    const known = await p.db.rows.get(at);
     // A row that is gone for good (404) but edited here is wanted: it gets a new row.
     let page = known && (await getPage(p, known.pageId).catch((e) => { if (e instanceof NotionError && e.status === 404) return undefined; throw e; }));
     if (page?.trashed) return removeTrashed(p, id);
@@ -354,20 +414,20 @@ async function sendItem(p: Pass, id: string) {
     page ??= (await find(p, id))[0];
     if (!page) return create(p, id);
     await apply(p, page, { force: true }); // first what others changed
-    const [item, row] = [await db.items.get(id), await db.rows.get(at)];
+    const [item, row] = [await p.db.items.get(id), await p.db.rows.get(at)];
     if (!item || !row) return;
     const columns = edited(item, row).filter((c) => p.usable.has(c));
     if (!columns.length) return;
     const { properties, keys } = toCells(item, columns, p.title);
     const { id: pageId } = page;
     // Stored first: when the answer is lost or the worker stopped, the next read can tell our own change from someone else's.
-    await db.rows.update(at, { sent: { at: new Date().toISOString(), keys: { ...(maybeMade(row.sent) && row.sent!.keys), ...keys } } });
+    await p.db.rows.update(at, { sent: { at: new Date().toISOString(), keys: { ...(maybeMade(row.sent) && row.sent!.keys), ...keys } } });
     let after: Page;
     try { after = readPage(await p.api('PATCH', '/pages/' + pageId, { properties }), p.title); } catch (e) {
       if (!(e instanceof NotionError)) throw e;
-      if (!e.unsure && !e.busy) await db.rows.update(at, { sent: row.sent }); // refused: nothing was saved
+      if (!e.unsure && !e.busy) await p.db.rows.update(at, { sent: row.sent }); // refused: nothing was saved
       // The same, but "sent" still tells who changed a value first. Not when an earlier try can have saved the status.
-      if (e.busy && (!row.sent?.keys.Status || row.sent.refused)) await db.rows.update(at, { 'sent.refused': true });
+      if (e.busy && (!row.sent?.keys.Status || row.sent.refused)) await p.db.rows.update(at, { 'sent.refused': true });
       if ((e.busy || e.unsure) && attempt < MAX_SENDS) { await pause(e, attempt); continue; }
       after = await trashedAfter(p, pageId, e);
     }
@@ -377,30 +437,36 @@ async function sendItem(p: Pass, id: string) {
 }
 
 async function sendEdits(p: Pass) {
-  for (const id of (await db.items.toCollection().primaryKeys()) as string[]) {
-    const [item, row] = [await db.items.get(id), await db.rows.get([p.ds, id])]; // read now, not at the start: a long run must not send old values
+  for (const id of (await p.db.items.toCollection().primaryKeys()) as string[]) {
+    const [item, row] = [await p.db.items.get(id), await p.db.rows.get([p.ds, id])]; // read now, not at the start: a long run must not send old values
     if (item && (!row || [...edited(item, row), ...behind(item, row)].some((c) => p.usable.has(c)))) await each(p, id, item.name, () => sendItem(p, id));
     // Taken back, and too old to appear in Notion any more: it must not be mistaken for a later edit.
-    else if (row?.sent && !maybeMade(row.sent) && !p.failed.has(id)) await db.rows.update([p.ds, id], { sent: undefined });
+    else if (row?.sent && !maybeMade(row.sent) && !p.failed.has(id)) await p.db.rows.update([p.ds, id], { sent: undefined });
   }
 }
 
-async function pass(full: boolean): Promise<void> {
-  const cfg = await getConfig();
+/** reading: called when the pass begins to read. */
+async function pass(list: ListId, full: boolean, reading: () => void): Promise<void> {
+  await settleClash();
+  const cfg = await getConfig(list);
   if (!cfg?.token || !cfg.dataSourceId) return; // everything stays queued
   const { token, dataSourceId: ds } = cfg as Required<NotionConfig>;
-  const same = async () => { const c = await getConfig(); if (c?.token !== token || c.dataSourceId !== ds) throw new Changed(); };
+  const same = async () => { const c = await getConfig(list); if (c?.token !== token || c.dataSourceId !== ds) throw new Changed(); };
   const st = await getState(ds);
+  // Another list was synced with it meanwhile (1.6.1 does not refuse that): what that one has read, this one has not.
+  if ((st.list ?? MAIN) !== list) { delete st.cursor; delete st.listed; }
+  if (list === MAIN) delete st.list;
+  else st.list = list;
   st.tried = Date.now();
   await setState(ds, st);
   const p: Pass = {
-    ds, st, startedAt: new Date().toISOString(), title: 'Name', usable: new Set(), readAll: false, gone: new Set(), failed: new Map(),
+    list, db: dbOf(list), ds, st, startedAt: new Date().toISOString(), title: 'Name', usable: new Set(), readAll: false, gone: new Set(), failed: new Map(),
     async api(...args) { await same(); const r = await notionFetch(token, ...args); await same(); return r; },
   };
   try {
     await checkColumns(p);
     await sendDeletes(p);
-    reading = true;
+    reading();
     const from = Date.now();
     await readChanges(p);
     await setState(ds, st);
@@ -409,8 +475,8 @@ async function pass(full: boolean): Promise<void> {
       st.listed = from; // what changed since then can be missing from it
     }
     await sendEdits(p);
-    const left = new Set(await waiting(ds));
-    await pending((ids) => ids.filter((id) => left.has(id)));
+    const left = new Set(await waiting(list, ds));
+    await pending(list, (ids) => ids.filter((id) => left.has(id)));
     st.at = new Date().toISOString();
     delete st.error;
   } catch (e) {
@@ -433,58 +499,115 @@ export interface SyncRequest {
 }
 export interface SyncReport { synced: number; waiting: number; error?: string }
 
-let running: Promise<void> | undefined, runningFull = false;
-let next: Promise<void> | undefined, nextFull = false;
-/** The running pass has begun to read: it can miss what changes from now on. */
-let reading = false;
-let later: Promise<void> | undefined, askedAt = 0;
+/** Lists with a pass that has not ended. */
+const busy = new Set<ListId>();
+/** One pass at a time for one list. Lists do not wait for each other: a wrong key, a long wait or no answer holds up only its own list. */
+function runner(list: ListId) {
+  let running: Promise<void> | undefined, runningFull = false;
+  let next: Promise<void> | undefined, nextFull = false;
+  /** The running pass has begun to read: it can miss what changes from now on. */
+  let reading = false;
+  let later: Promise<void> | undefined, askedAt = 0;
 
-/** Someone opened a list just after a look for trashed rows. Without another look, a line deleted since would stay for LIST_EVERY_MS.
- *  All who ask meanwhile share one. The worker is not stopped before: their messages are still open, and Chrome waits 30 s. */
-function lookLater(ds: string, ms: number) {
-  askedAt = Date.now();
-  return later ??= new Promise((r) => setTimeout(r, ms)).then(async () => {
-    later = undefined;
-    if (((await getState(ds)).listed ?? 0) <= askedAt) await start({ full: true });
-  });
-}
-
-async function start({ ids = [], full = false, maxAge = 0 }: SyncRequest) {
-  // Stored before waiting for the running pass, so the ids survive the worker being stopped.
-  if (ids.length) await pending((p) => [...p, ...ids]);
-  if (maxAge) {
-    const ds = (await getConfig())?.dataSourceId;
-    if (!ds) return;
-    if (running && (runningFull || !full)) return full && reading ? lookLater(ds, maxAge) : running;
-    const st = await getState(ds), age = Date.now() - ((full ? st.listed : st.tried) ?? 0);
-    if (age >= 0 && age < maxAge) return full ? lookLater(ds, maxAge - age) : undefined;
+  /** Someone opened a list just after a look for trashed rows. Without another look, a line deleted since would stay for LIST_EVERY_MS.
+   *  All who ask meanwhile share one. The worker is not stopped before: their messages are still open, and Chrome waits 30 s. */
+  function lookLater(ds: string, ms: number) {
+    askedAt = Date.now();
+    return later ??= new Promise((r) => setTimeout(r, ms)).then(async () => {
+      later = undefined;
+      if (((await getState(ds)).listed ?? 0) <= askedAt) await start({ full: true });
+    });
   }
-  nextFull ||= full;
-  // A pass that could not even start (extension storage refused) must not block all the ones after it.
-  next ??= (running ?? Promise.resolve()).catch(() => {}).then(() => {
-    next = undefined;
-    runningFull = nextFull;
-    nextFull = false;
-    running = pass(runningFull).finally(() => { running = undefined; reading = false; });
-    return running;
-  });
-  return next;
+
+  async function start({ ids = [], full = false, maxAge = 0 }: SyncRequest) {
+    // Stored before waiting for the running pass, so the ids survive the worker being stopped.
+    if (ids.length) await queue(list, ids);
+    if (maxAge) {
+      const ds = (await getConfig(list))?.dataSourceId;
+      if (!ds) return;
+      if (running && (runningFull || !full)) return full && reading ? lookLater(ds, maxAge) : running;
+      const st = await getState(ds), age = Date.now() - ((full ? st.listed : st.tried) ?? 0);
+      if (age >= 0 && age < maxAge) return full ? lookLater(ds, maxAge - age) : undefined;
+    }
+    nextFull ||= full;
+    // A pass that could not even start (extension storage refused) must not block all the ones after it.
+    next ??= (running ?? Promise.resolve()).catch(() => {}).then(() => {
+      next = undefined;
+      runningFull = nextFull;
+      nextFull = false;
+      busy.add(list);
+      running = pass(list, runningFull, () => { reading = true; }).finally(() => { running = undefined; reading = false; busy.delete(list); });
+      return running;
+    });
+    return next;
+  }
+  /** When nothing runs any more. */
+  async function idle() { while (running || next) await (running ?? next)!.catch(() => {}); }
+  return { start, idle };
+}
+const runners = new Map<ListId, ReturnType<typeof runner>>();
+function start(list: ListId, req: SyncRequest) {
+  let run = runners.get(list);
+  if (!run) runners.set(list, (run = runner(list)));
+  return run.start(req);
+}
+/** For a list that was removed: waits for the pass that is under way, then empties the queue. In turn, so that nothing asked before fills it again. */
+export async function endSync(list: ListId): Promise<void> {
+  await runners.get(list)?.idle();
+  await pending(list, () => []);
 }
 
-export async function requestSync(req: SyncRequest = {}): Promise<SyncReport | null> {
-  await start(req);
-  const ds = (await getConfig())?.dataSourceId;
-  if (!ds) return null;
-  const left = await waiting(ds), { error } = await getState(ds);
-  const items = (await db.items.toCollection().primaryKeys()) as string[];
-  return { synced: items.filter((id) => !left.includes(id)).length, waiting: left.length, error };
+const failed = (e: unknown) => console.error('OpenCart: sync', e);
+
+/** The lists nobody asked about: with each sync the one that has waited longest with changes to send, if that is OTHERS_EVERY_MS. Else a change
+ *  saved offline would wait until someone opens its list again. One that is
+ *  still being synced is passed over, or a long wait would hold up the rest. One at a time, or ten lists without a connection would all ask at once. */
+async function sendOthers(asked: ListId) {
+  const due: { id: ListId; ds: string; tried: number }[] = [];
+  for (const { id } of await getLists()) {
+    const ds = id !== asked && !busy.has(id) && (await getConfig(id))?.dataSourceId;
+    if (!ds) continue;
+    const tried = (await getState(ds)).tried ?? 0, age = Date.now() - tried;
+    if (age < 0 || age >= OTHERS_EVERY_MS) due.push({ id, ds, tried });
+  }
+  for (const { id, ds } of due.sort((a, b) => a.tried - b.tried)) if ((await waiting(id, ds)).length) return start(id, { maxAge: OTHERS_EVERY_MS });
 }
 
-/** The alarm: only for new lines without a clear answer. A line Notion refuses has had its answer: trying it here would set the alarm again, without end. */
+export async function requestSync(list: ListId, req: SyncRequest = {}): Promise<SyncReport | null> {
+  await known(list);
+  sendOthers(list).catch(failed); // not awaited: whoever asked waits only for this list
+  await start(list, req);
+  const c = await getConfig(list), ds = c?.dataSourceId;
+  if (!ds) {
+    const stop = c && (await getStop(list));
+    return stop ? { synced: 0, waiting: await dbOf(list).items.count(), error: stopText(stop, await mixedWith(list, stop.list)) } : null;
+  }
+  const left = await waiting(list, ds);
+  const items = (await dbOf(list).items.toCollection().primaryKeys()) as string[];
+  return { synced: items.filter((id) => !left.includes(id)).length, waiting: left.length, error: (await getState(ds)).error };
+}
+
+/** How many items are on both lists. */
+export async function mixedWith(list: ListId, other: ListId): Promise<number> {
+  if (!(await getList(other))) return 0; // its database would be made again
+  return bothHave(list, other);
+}
+export const bothHave = async (list: ListId, other: ListId) =>
+  (await dbOf(other).items.bulkGet((await dbOf(list).items.toCollection().primaryKeys()) as string[])).filter(Boolean).length;
+
+/** Why this list is not synced any more, and what to do before it is again. mixed: how many items are on both lists. */
+export const stopText = ({ name }: Stop, mixed: number) =>
+  `This list was connected to the Notion database of your list "${name}", so OpenCart has stopped syncing it. `
+  + (mixed ? `${mixed} item${mixed === 1 ? ' is' : 's are'} on both lists, so the two are probably mixed. ` : `Items of the two lists can be mixed. `)
+  + `First delete here what belongs to "${name}", and there what belongs here: this list is not connected, so deleting here changes nothing in Notion. Then choose a database for this list in Settings. What is still on the list is copied to it.`;
+
+/** The alarm, one for all lists: only for new lines without a clear answer. A line Notion refuses has had its answer: trying it here would set the alarm again, without end. */
 export async function syncWaiting() {
-  const ds = (await getConfig())?.dataSourceId;
-  if (!ds) return;
-  const unsure = (await waiting(ds)).map((id) => creatingKey(ds, id));
-  if (unsure.length && Object.keys(await browser.storage.local.get(unsure)).length) await requestSync();
+  await Promise.all((await getLists()).map(async ({ id: list }) => {
+    const ds = (await getConfig(list))?.dataSourceId;
+    if (!ds) return;
+    const unsure = (await waiting(list, ds)).map((id) => creatingKey(ds, id));
+    if (unsure.length && Object.keys(await browser.storage.local.get(unsure)).length) await requestSync(list);
+  }).map((p) => p.catch(failed)));
 }
-export const watchWaiting = () => browser.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) syncWaiting().catch((e) => console.error('OpenCart: sync', e)); });
+export const watchWaiting = () => browser.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) syncWaiting().catch(failed); });

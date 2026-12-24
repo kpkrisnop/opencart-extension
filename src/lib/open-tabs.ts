@@ -1,4 +1,5 @@
 import type { Item } from './schema';
+import { CARD_FONT } from '../ui/card-font';
 import { cardData, showCard, type CardData } from '../ui/shop-card';
 
 /** Where a shop's page opens: a tab in front, a tab behind this one, or a window of its own. */
@@ -69,7 +70,7 @@ async function lookNow(tabId: number, complete: boolean, again = 5): Promise<voi
   if (page.result > e.opened + LATEST_MS) return drop();
   try {
     // To this document, not to whatever the tab shows by then. Chrome waits until it can be read.
-    await browser.scripting.executeScript({ target: { tabId, documentIds: [page.documentId] }, func: showCard, args: [e.data] });
+    await browser.scripting.executeScript({ target: { tabId, documentIds: [page.documentId] }, func: showCard, args: [e.data, CARD_FONT] });
   } catch {
     // The document is gone. Or it never was: asked while a tab is still empty, Chrome answers from the first page but with the id of the empty
     // one. Look again, by the same rule: a page that replaced the first one at once still started in time.

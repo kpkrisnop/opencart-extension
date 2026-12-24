@@ -2,18 +2,31 @@ import '@/ui/base.css';
 import './style.css';
 import type { Adapter } from '@/lib/adapter-schema';
 import { bundled, loadAdapters } from '@/lib/adapters';
-import { db, getYourName, saveItems, type Answer, type Duplicate } from '@/lib/db';
+import { dbOf, getYourName, saveItems, type Answer, type Duplicate } from '@/lib/db';
 import { failedText, siteOf, sourceLabel, type ExtractResult } from '@/lib/extract';
 import { emptyExtracted, type Extracted } from '@/lib/extracted';
+import { currentList, getLists, known as knownList, locked, setCurrentList, type List } from '@/lib/lists';
 import { toItem } from '@/lib/merge';
 import { send } from '@/lib/messages';
 import { reportFiles } from '@/lib/report';
 import { variantText } from '@/lib/variants';
+import { followColors } from '@/ui/chips';
 import { icon } from '@/ui/icons';
 import { fit, price } from '@/ui/label';
+import { followLists, listQuery, mountSwitcher, wear } from '@/ui/lists';
+import { mountMoveNotes, movedText, offerUndo, takeBack, transfer } from '@/ui/move';
 import { picker } from '@/ui/picker';
 import { facets, money, moneyParts, siteName, STATUS_LABEL } from '@/ui/logic';
 import { followCart, followVariants, onlyAddressChanged, pageMark, sameProduct, type RowEdit, type VariantRow } from './follow';
+import { mountUpdate } from '@/ui/update';
+
+/** The list that saves go to, and whose tags and projects are offered. Only this popup changes it: what another window does with the lists never does. */
+let list: List;
+/** With one list nothing here speaks of lists. */
+let several = false;
+let allLists: List[] = [];
+/** This list was removed in another window. */
+let gone = false;
 
 const app = document.getElementById('app')!;
 const $ = <T extends HTMLElement = HTMLInputElement>(sel: string) => app.querySelector(sel) as T;
@@ -33,7 +46,7 @@ function h(tag: string, attrs: Record<string, any> = {}, ...kids: (Node | string
 
 document.getElementById('open-list')!.onclick = (e) => {
   e.preventDefault();
-  browser.tabs.create({ url: browser.runtime.getURL('/list.html' as any) });
+  browser.tabs.create({ url: browser.runtime.getURL('/list.html' as any) + (several ? listQuery(list.id) : '') });
 };
 
 /** Tab to read: ?tabId= (used by E2E tests, which open the popup as a page) or the active tab. */
@@ -70,7 +83,10 @@ function swap(parent: HTMLElement, ...kids: (Node | string)[]) {
 
 /** The tags and projects on the list, read again each time a menu opens. */
 let known = { tags: [] as string[], projects: [] as string[] };
-const loadKnown = async () => { known = facets(await db.items.toArray()); };
+const loadKnown = async () => {
+  const of = list.id, names = facets(await dbOf(of).items.toArray());
+  if (of === list.id) known = names; // else: another list was chosen meanwhile
+};
 /** The list may have changed since the popup opened (or the page is slow): read again, then redraw the open menu. */
 const reload = (p: () => ReturnType<typeof picker>) => void loadKnown().then(() => p().refresh()).catch(() => {});
 let tagsPick: ReturnType<typeof picker>, projectPick: ReturnType<typeof picker>;
@@ -121,15 +137,16 @@ async function named() {
 
 type Answers = Record<string, Answer>;
 
-/** The message to show, or the products that are already on the list: then nothing was saved yet. */
-async function save(r: ExtractResult, picked: Extracted[], answers: Answers, addedBy: string): Promise<string | Duplicate[]> {
-  const meta = readMeta();
+interface Saved { text: string; /** Lines that are new. None when one was joined with an older line: moving that would take the older one along. */ fresh: string[] }
+/** What was saved, or the products that are already on the list: then nothing was saved yet. */
+async function save(to: List, r: ExtractResult, picked: Extracted[], meta: ReturnType<typeof readMeta>, answers: Answers, addedBy: string): Promise<Saved | Duplicate[]> {
   const items = picked.map((e) => toItem(e, { site: r.site, capturedFrom: r.mode, adapterVersion: r.source, addedBy, ...meta }));
-  const { saved, duplicates } = await saveItems(items, answers);
+  const { saved, duplicates } = await locked('items', async () => saveItems(items, answers, dbOf(await knownList(to.id)))); // not while the list is being removed
   if (duplicates.length) return duplicates;
-  send({ type: 'sync', ids: saved.map((x) => x.item.id) }).catch(() => {});
+  if (several) setCurrentList(to.id).catch(() => {});
+  send({ type: 'sync', list: to.id, ids: saved.map((x) => x.item.id) }).catch(() => {});
   const merged = saved.filter((x) => x.merged).length;
-  return `Saved ${saved.length}${merged ? ` (${merged} merged with existing)` : ''}`;
+  return { text: `Saved ${saved.length}${several ? ` to ${to.name}` : ''}${merged ? ` (${merged} merged with existing)` : ''}`, fresh: merged ? [] : saved.map((x) => x.item.id) };
 }
 
 const ALL: Record<Answer, string> = { add: 'Add all', replace: 'Replace all', separate: 'All as new lines' };
@@ -140,20 +157,21 @@ function outcome(a: Answer, { existing: { qty: old }, fresh: { qty } }: Duplicat
 }
 
 /** What is already on the list, what each answer will give, and one answer for all of it or one per product. */
-function duplicateBox(dups: Duplicate[], answer: (a: Answers) => void) {
+function duplicateBox(to: List, dups: Duplicate[], answer: (a: Answers) => void) {
   const about = ({ existing: x, fresh }: Duplicate) => [
     h('strong', { class: 'name' }, x.name),
     h('p', {}, [variantText(x.variants), `On the list: ${x.qty}`, x.project ?? 'no project', STATUS_LABEL[x.status]].filter(Boolean).join(' · ') + `. This page: ${fresh.qty}.`),
   ];
+  const already = 'Already on the list' + (several ? ` "${to.name}"` : '');
   const box = (...kids: (Node | null)[]) => h('div', { class: 'dup', role: 'group', 'aria-label': 'Already on the list', 'data-testid': 'duplicate' }, ...kids);
   const buttons = (label: (a: Answer) => string) => h('div', { class: 'answers' }, ...(Object.keys(ALL) as Answer[]).filter((a) => dups.every((d) => d.answers.includes(a))).map((a) =>
     h('button', { type: 'button', class: 'btn secondary', 'data-testid': 'dup-' + a, onclick: () => answer(Object.fromEntries(dups.map((d) => [d.productKey, a]))) }, label(a))));
-  if (dups.length === 1) return box(h('h2', {}, 'Already on the list. Nothing is saved yet.'), ...about(dups[0]!), buttons((a) => outcome(a, dups[0]!)));
+  if (dups.length === 1) return box(h('h2', {}, already + '. Nothing is saved yet.'), ...about(dups[0]!), buttons((a) => outcome(a, dups[0]!)));
 
   const chosen: Answers = {};
   const go = h('button', { type: 'button', class: 'btn primary', disabled: true, 'data-testid': 'dup-save', onclick: () => answer(chosen) }, 'Save with these answers') as HTMLButtonElement;
   return box(
-    h('h2', {}, `Already on the list: ${dups.length} products. Nothing is saved yet.`),
+    h('h2', {}, `${already}: ${dups.length} products. Nothing is saved yet.`),
     buttons((a) => ALL[a]),
     h('p', { class: 'help' }, 'Or answer for each:'),
     ...dups.map((d, i) => h('fieldset', { 'data-testid': 'dup-row', 'aria-label': d.existing.name }, ...about(d),
@@ -170,8 +188,8 @@ interface View {
   update(r: ExtractResult): void;
   /** What Save would store now. */
   picked(): Extracted[];
-  /** The label of Save; null when there is nothing to save. */
-  label(): string | null;
+  /** The label of Save; null when there is nothing to save. to: the name of the list, when there are several. */
+  label(to?: string): string | null;
   /** Throws when something has to be filled in first, with the cursor there. */
   check(): void;
   /** Its part of "More", and what the closed "More" says is in it. */
@@ -316,7 +334,7 @@ function itemView(first: ExtractResult): View {
     extra: [h('label', { class: 'f' }, h('span', {}, 'Store'), input.seller), h('label', { class: 'f' }, h('span', {}, 'Link'), input.url), moreVariant, specs],
     more: 'store, link, notes, specs',
     update,
-    label: () => 'Save item',
+    label: (to) => (to === undefined ? 'Save item' : 'Save to ' + to),
     // A row without a name and a choice is one that was added and not used.
     picked: () => [{ ...e, name: text('name'), price: num('price'), currency: text('currency'), qty: num('qty'), seller: text('seller'), url: text('url'),
       variants: rows.map((v) => ({ name: v.name.trim() || null, value: v.value.trim() })).filter((v) => v.name || v.value) }],
@@ -372,7 +390,7 @@ function cartView(first: ExtractResult): View {
     extra: [],
     more: 'notes',
     update,
-    label: () => {
+    label: (to) => {
       // A sum that leaves something out would look like the whole price.
       const t: Record<string, number> = {};
       let whole = ticked().length > 0;
@@ -382,7 +400,7 @@ function cartView(first: ExtractResult): View {
         else t[r.e.currency ?? ''] = Math.round(((t[r.e.currency ?? ''] ?? 0) + r.e.price * n) * 100) / 100;
       }
       sum.textContent = whole ? 'Total ' + Object.entries(t).map(([cur, v]) => money(v, cur || null)).join(' + ') : '';
-      return ticked().length ? `Save ${ticked().length} selected` : null;
+      return ticked().length ? `Save ${ticked().length} ${to === undefined ? 'selected' : 'to ' + to}` : null;
     },
     picked: () => ticked().map((r) => ({ ...r.e, qty: qtyOf(r) })),
     check: () => {
@@ -402,37 +420,114 @@ const page = h('div', { id: 'page' });
 const failedBox = h('p', { class: 'note', role: 'status', hidden: true, 'data-testid': 'reader-failed' });
 const msg = h('div', { 'data-testid': 'status', role: 'status' });
 const btn = h('button', { type: 'button', class: 'btn primary', 'data-testid': 'save', onclick: () => onSave({}) }, 'Save') as HTMLButtonElement;
+/** "Move to…" beside "Saved 1 to Company": for the lines of that save. */
+let last: { on: List; ids: string[] } | null = null;
+const mover = mountSwitcher({ other: 'Move to…', label: () => 'Move to…', pick: (to) => onMove(to) });
+function offerMove(on: List, ids: string[]) {
+  last = several && ids.length ? { on, ids } : null;
+  if (last) mover.set(allLists, on);
+  mover.show(!!last);
+}
+const say = (cls: string, text: string) => { msg.className = cls; msg.textContent = text; };
+function sayWithUndo(cls: string, text: string, undo: () => void) {
+  msg.className = cls;
+  offerUndo(msg, text, undo, () => say(cls, text));
+}
+async function undoMove(on: List, to: List, by: string) {
+  if (busy) return;
+  const at = edits;
+  busy = true;
+  mover.show(false);
+  say('', 'Undoing…');
+  const r = await takeBack(on, to, by, false), cls = r.ended ? '' : r.stay ? 'err' : 'ok';
+  if (r.again) sayWithUndo(cls, r.text, () => undoMove(on, to, by));
+  else say(cls, r.text);
+  r.ended?.then(() => { if (msg.textContent === r.text) say('', ''); });
+  if (r.ids.length) {
+    setCurrentList(on.id).catch(() => {});
+    offerMove(on, r.ids);
+  }
+  busy = false;
+  if (document.activeElement === document.body) mover.el.querySelector('button')!.focus({ preventScroll: true });
+  if (edits !== at) btn.disabled = view.label() === null;
+}
+async function onMove(to: List) {
+  if (busy || !last) return;
+  const { on, ids } = last, at = edits;
+  busy = true;
+  mover.show(false);
+  try {
+    say('', `Moving to ${to.name}…`); // it goes on when this window is closed
+    const r = await transfer(on, to, ids, { fresh: true }), n = r.done.length, text = movedText(r, to, false);
+    if (r.open) say('err', `Save or cancel your changes to "${r.open}" on the list first. Nothing was moved.`);
+    else if (r.late) { const { text, ended } = r.late; say('', text); ended.then(() => { if (msg.textContent === text) say('', ''); }); }
+    else if (n) {
+      setCurrentList(to.id).catch(() => {}); // the next save is probably for this one
+      const cls = r.left.length ? 'err' : 'ok';
+      if (r.by) sayWithUndo(cls, text, () => undoMove(on, to, r.by)); else say(cls, text);
+    } else say('err', text || 'Nothing was moved: the item is no longer on the list.');
+    if (r.open) offerMove(on, ids);
+    else offerMove(to, r.combined ? [] : r.done); // as after a save: the older line would go along
+  } catch (e) {
+    say('err', 'Could not finish: ' + ((e as Error).message ?? e) + ' Nothing is lost. Try again.');
+    offerMove(on, ids);
+  } finally { busy = false; }
+  if (document.activeElement === document.body) mover.el.querySelector('button')!.focus({ preventScroll: true });
+  if (edits !== at) btn.disabled = view.label() === null;
+}
 const reported = h('p', { class: 'help', role: 'status', hidden: true });
 const reportBtn = h('button', { type: 'button', class: 'btn ghost', 'data-testid': 'report', onclick: onReport }, 'Report a problem') as HTMLButtonElement;
+
+/** The button names the list that a click on it saves to. */
+function drawSave() {
+  const to = several ? list.name : undefined, label = view.label(to);
+  btn.textContent = label ?? (to === undefined ? 'Save 0 selected' : 'Save 0 to ' + to);
+  return label;
+}
 
 /** A field changed. An open question was about the fields as they were (with another project the same answer could change a line that was never shown),
  *  and "Saved" was about the choice that was saved. */
 function changed() {
   edits++;
-  const label = view.label();
-  btn.textContent = label ?? 'Save 0 selected';
+  const label = drawSave();
   if (busy) return;
+  if (gone) return lost();
   btn.disabled = label === null;
   msg.className = '';
   msg.replaceChildren();
+  offerMove(list, []);
+}
+
+/** Never on to another list by itself: the click that was meant for this one would put the item on one that others see. */
+function lost() {
+  const [first] = allLists as [List];
+  btn.disabled = true;
+  offerMove(list, []);
+  msg.className = '';
+  msg.replaceChildren(h('div', { class: 'note asks', role: 'alert', 'data-testid': 'gone' }, h('p', {}, `"${list.name}" was removed from this computer. Nothing can be saved to it.`),
+    h('div', { class: 'line' }, h('button', { type: 'button', class: 'btn secondary', 'data-testid': 'gone-open', onclick: () => chooseList(first) }, `Use ${first.name} instead`))));
 }
 
 async function onSave(answers: Answers) {
-  if (busy) return;
+  if (busy || gone) return;
   busy = btn.disabled = true;
   msg.className = '';
   msg.replaceChildren();
-  const at = edits;
+  offerMove(list, []);
+  const at = edits, to = list;
   try {
     view.check();
+    // All of it as it was at the click: after the first wait another list can be chosen, and its fields are empty.
+    const now = [result, view.picked(), readMeta()] as const;
     const name = await getYourName();
-    const res = name ? await save(result, view.picked(), answers, name) : null;
+    const res = name ? await save(to, ...now, answers, name) : null;
     if (!res) msg.replaceChildren(h('p', { class: 'err' }, 'Your name is missing.'), nameBox());
-    else if (typeof res === 'string') { msg.className = 'ok'; msg.textContent = res; if (edits === at) return; }
+    else if ('text' in res) { msg.className = 'ok'; msg.textContent = res.text; offerMove(to, res.fresh); if (edits === at) return; }
     else if (edits !== at) msg.textContent = 'Something changed while saving, and nothing is saved yet. Save again.';
-    else msg.replaceChildren(duplicateBox(res, (a) => onSave({ ...answers, ...a })));
+    else msg.replaceChildren(duplicateBox(to, res, (a) => onSave({ ...answers, ...a })));
     msg.querySelector('button')?.focus({ preventScroll: true });
   } catch (e) { msg.className = 'err'; msg.textContent = String((e as Error).message ?? e); } finally { busy = false; }
+  if (gone) return lost();
   // While the question is open its own buttons save.
   btn.disabled = view.label() === null || !!msg.querySelector('[data-testid=duplicate]');
 }
@@ -518,19 +613,60 @@ async function follow(mark: string) {
   }
 }
 
-(async () => {
+const band = mountSwitcher({ lead: 'Save to', label: (name) => `Save to ${name}. Choose the list`, pick: chooseList });
+document.getElementById('band')!.append(band.el);
+/** The fields are there, so there is something to save. */
+let ready = false;
+
+/** After a change of the lists in another window. The list stays the same one, maybe with another name or colour. */
+function showLists(lists: List[]) {
+  const here = lists.find((l) => l.id === list.id);
+  gone = !here;
+  list = here ?? list;
+  several = lists.length > 1 || gone;
+  allLists = lists;
+  document.body.classList.toggle('many', several);
+  wear(list);
+  band.set(lists, list);
+  band.show(several && ready);
+  if (ready) drawSave();
+  if (ready && gone && !busy) lost();
+}
+/** Tags and projects belong to a list, and an open question is about one. What was read from the page, the quantity and the notes stay. */
+function chooseList(to: List) {
+  tagsPick.clear();
+  projectPick.clear();
+  known = { tags: [], projects: [] };
+  useList(to);
+  setCurrentList(to.id).catch(() => {});
+  loadKnown().catch(() => {});
+  getLists().then(showLists).catch(() => {});
+  changed();
+}
+function useList(to: List) {
+  list = to;
+  gone = false;
+  followColors(to.id);
   // Read the shared list now: a line that someone else has bought meanwhile must not get this save added to it.
-  send({ type: 'sync', maxAge: 10_000 }).catch(() => {});
+  send({ type: 'sync', list: to.id, maxAge: 10_000 }).catch(() => {});
+}
+
+(async () => {
   const tab = targetTab(); // now: it can be another tab after the name was entered
   tab.catch(() => {});
+  const id = await currentList();
+  useList((await getLists()).find((l) => l.id === id)!);
+  await followLists(showLists);
   await named();
   try {
     tabId = await tab;
     const mark = await inPage(tabId, pageMark);
     const r = await readPage(tabId);
-    app.replaceChildren(failedBox, page, metaFields(), more, h('div', { class: 'actions' }, msg, btn, reportBtn, reported));
+    app.replaceChildren(failedBox, page, metaFields(), more, h('div', { class: 'actions' }, h('div', { class: 'told' }, msg, mover.el), btn, reportBtn, reported));
     app.addEventListener('input', (ev) => { if (!msg.contains(ev.target as Node)) changed(); });
     show(r);
+    ready = true;
+    showLists(await getLists());
     follow(mark);
   } catch (e) {
     const error = String((e as Error).message ?? e);
@@ -542,3 +678,5 @@ async function follow(mark: string) {
     app.append(h('div', { class: 'actions' }, reportBtn, reported));
   }
 })();
+mountMoveNotes();
+mountUpdate();

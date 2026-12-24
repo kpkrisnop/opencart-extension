@@ -99,7 +99,7 @@ export function toItem(e: Extracted, m: SaveMeta): Item {
 
 const PRICE_POINT_MIN_GAP_MS = 60 * 60 * 1000;
 
-/** Merge a fresh capture into the stored line: fresh extraction wins, user data (tags, project, status, notes, aliases) is kept or extended.
+/** Merge a fresh capture into the stored line: fresh extraction wins, user data (tags, project, status, notes) is kept or extended.
  *  add: the quantities are summed; replace: the fresh quantity. */
 export function mergeItem(old: Item, fresh: Item, qty: 'add' | 'replace'): Item {
   const pick = <T>(a: T, b: T) => (b === null || b === undefined || b === '' || (Array.isArray(b) && !b.length) ? a : b);
@@ -138,7 +138,24 @@ export function mergeItem(old: Item, fresh: Item, qty: 'add' | 'replace'): Item 
     status: old.status === 'bought' || old.status === 'dropped' ? old.status : fresh.capturedFrom === 'cart' ? 'in-cart' : old.status,
     // Typed for this save: added to what is there, once. Whole lines count: "shelf 1" is not in "shelf 12".
     notes: `\n${old.notes}\n`.includes(`\n${fresh.notes}\n`) ? old.notes : [old.notes, fresh.notes].filter(Boolean).join('\n'),
-    aliases: [...new Set([...old.aliases, ...fresh.aliases])],
     adapterVersion: fresh.adapterVersion,
   };
+}
+
+/** Whether two lines say the same, so that they can be one. KP's choice: everything a person sets or sees on a line. Not who
+ *  added it, dates, price history, picture, description and ids, which differ on almost every line, and not the link: one product has several. */
+export function sameInfo(a: Item, b: Item): boolean {
+  const set = (xs: string[]) => [...new Set(xs)].sort().join('\n');
+  const about = (it: Item) => JSON.stringify([it.productKey, set(it.variants.map((v) => JSON.stringify([v.name, v.value]))), it.price, choiceKey(it.currency ?? ''),
+    it.status, choiceKey(it.project ?? ''), set(it.tags.map(choiceKey)), it.originalPrice, ...[it.notes, it.name, it.seller, it.sku].map((s) => (s ?? '').trim())]);
+  return a.productId !== 'unknown' && about(a) === about(b); // without its id it can be any product of the shop
+}
+
+/** Put an equal line into this one. add: its quantity too; a copy adds none, or copying twice would double it. The earlier line says when it was first saved, and by whom. */
+export function combine(line: Item, other: Item, add: boolean, now: string): Item {
+  const seen = new Set<string>(), first = other.createdAt < line.createdAt ? other : line;
+  const points = [line, other].flatMap((it) => it.priceHistory.map((p) => ({ p, key: JSON.stringify([p.price, p.currency ?? it.currency, p.at, p.by]) })))
+    .filter(({ key }) => !seen.has(key) && seen.add(key)).map(({ p }) => p).sort((a, b) => a.at.localeCompare(b.at));
+  const next = { ...line, qty: add ? +(line.qty + other.qty).toFixed(3) : line.qty, priceHistory: points, createdAt: first.createdAt, addedBy: first.addedBy };
+  return JSON.stringify(next) === JSON.stringify(line) ? line : { ...next, updatedAt: now };
 }

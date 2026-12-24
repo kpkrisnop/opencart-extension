@@ -1,11 +1,20 @@
 /* The popup: 380 px wide, at most 600 high. The look comes from src/ui/base.css. */
 html { --pk-bottom: 106px; scroll-padding-bottom: 116px; /* the menus and the cursor keep clear of the Save bar */ }
-body { display: grid; grid-template: auto 1fr / minmax(0, 1fr); width: 380px; min-height: 340px; }
+body { display: flex; flex-direction: column; width: 380px; min-height: 340px; } /* main takes the rest, also below a note */
 .bar { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 6px 0 16px; }
 .brand { font-size: 21px; }
 #shop { min-width: 0; overflow: hidden; color: var(--bar-mute); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 #open-list { margin-left: auto; }
-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px 0; }
+/* With several lists: the line on top, the band and Save in the colour of the list that Save goes to. */
+.many .bar { height: 53px; border-top: 5px solid var(--lc); }
+#band .list-btn { width: 100%; height: 38px; padding: 0 10px 0 16px; }
+#band .list-btn b { flex: 1; text-align: left; }
+#band .list-menu { width: 100%; max-width: none; }
+.many :is(.actions > .primary, [data-testid=dup-save]):not(:disabled) { background-color: var(--lc); color: var(--on-list); }
+.many :is(.actions > .primary, [data-testid=dup-save]):hover:not(:disabled) { background-color: color-mix(in srgb, var(--lc) 85%, #000); }
+/* The whole name, also a long one: this button says where the item goes. */
+.many .actions > .primary { padding: 6px 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+main { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px 0; }
 main > .note { margin-bottom: 4px; }
 
 /* Nothing to fill in: one thing in the middle, on the shelf. */
@@ -109,6 +118,13 @@ input[type=number]::-webkit-inner-spin-button { appearance: none; }
 .actions > .ghost { --control: 32px; color: var(--mute); font-size: 13px; font-weight: 500; }
 .actions > .ghost:hover { color: var(--ink); }
 [data-testid=status]:not(:empty) { max-height: 500px; margin-bottom: 8px; overflow: auto; overflow-wrap: anywhere; }
+.told { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.told .lists .btn { --control: 34px; padding: 0 12px; font-size: 13px; }
+.told .lists { position: static; margin: 0 0 8px 10px; } /* its menu goes from edge to edge of the row, never past it */
+.told .list-menu { width: 100%; max-width: none; }
+.told .ok { align-self: center; }
+.told :has(> .undo) { display: grid; grid-template-columns: auto auto auto; justify-content: start; align-items: center; }
+.told .undo { padding: 0 9px; }
 .ok { font-weight: 700; }
 .err { color: var(--red); font-weight: 600; }
 /* Two marks that say "saved" and "not saved" without colour. */

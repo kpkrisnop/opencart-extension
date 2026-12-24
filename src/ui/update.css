@@ -1,0 +1,2 @@
+.update { margin: 10px; font-size: 13px; }
+.update > * + * { margin-top: 8px; }

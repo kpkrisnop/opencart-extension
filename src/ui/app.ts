@@ -1,21 +1,24 @@
 import './base.css';
 import './app.css';
 import { liveQuery } from 'dexie';
-import { db } from '../lib/db';
-import { importItems } from '../lib/import';
-import { downloadText, toCSV, toJSON } from '../lib/export';
-import { send } from '../lib/messages';
+import { dbOf } from '../lib/db';
+import { alsoOn, importItems } from '../lib/import';
+import { downloadText, exportName, toCSV, toJSON } from '../lib/export';
+import { getList, known, locked, setCurrentList, type List, type ListId } from '../lib/lists';
+import { send, type Message } from '../lib/messages';
 import { hasLink } from '../lib/open-tabs';
 import { STATUSES, type Item, type Status } from '../lib/schema';
 import { variantText } from '../lib/variants';
 import { mountSync, removeItems } from './sync';
 import { choiceKey } from '../lib/choices';
-import { chip } from './chips';
+import { chip, followColors } from './chips';
 import { historyTip } from './history';
 import { icon } from './icons';
 import { priceLabel } from './label';
+import { followLists, goneBox, listQuery, mountSwitcher, wear } from './lists';
+import { movedText, offerUndo, question, takeBack, transfer } from './move';
 import { picker } from './picker';
-import { counts, day, emptyFilters, facets, filterExceptStatus, filterItems, money, priceChange, siteName, STATUS_LABEL, toBuy, totals, withTag, type Filters, type StatusFilter } from './logic';
+import { counts, day, emptyFilters, facets, filterExceptStatus, filterItems, money, priceChange, readSort, siteName, SORTS, STATUS_LABEL, toBuy, totals, withTag, writeSort, type Filters, type Sort, type StatusFilter } from './logic';
 
 type Kids = (Node | string | null | undefined | false)[];
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: Kids): HTMLElementTagNameMap[K] {
@@ -36,15 +39,21 @@ const ago = (iso: string) => {
 
 type View = 'list' | 'gallery';
 // On this computer only. localStorage, because it is there before the first drawing.
-const VIEW_KEY = 'opencart-view';
+const VIEW_KEY = 'opencart-view', SORT_KEY = 'opencart-sort';
 
-export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
+/** One list for as long as the page is open. */
+export function mountApp(root: HTMLElement, opts: { compact: boolean; list: ListId }) {
+  const { list: listId } = opts, db = dbOf(listId);
+  followColors(listId);
   let items: Item[] = [], loaded = false;
+  /** This list, as it is called now. */
+  let me: List | undefined, several = false;
   const f: Filters = emptyFilters();
   const selected = new Set<string>();
   let expanded: string | null = null;
   // The side panel is too narrow for cards: always a list there.
   let view: View = !opts.compact && localStorage.getItem(VIEW_KEY) === 'gallery' ? 'gallery' : 'list';
+  let sort = readSort(localStorage.getItem(SORT_KEY));
   let confirmDelete = false;
   const notice = h('p', { class: 'notice', role: 'status', 'aria-live': 'polite', 'data-testid': 'notice' });
 
@@ -58,7 +67,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
         await db.items.bulkPut(changed);
         return changed.length;
       });
-      send({ type: 'sync', ids }).catch(() => {});
+      send({ type: 'sync', list: listId, ids }).catch(() => {});
       return n;
     } catch (e) {
       shown.clear();
@@ -98,16 +107,15 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
   const finding = h('p', { class: 'finding', 'data-testid': 'finding' });
   const openBtn = h('button', { class: 'btn primary', 'data-testid': 'open-selected', onclick: () => {
     const ids = [...selected];
-    send({ type: 'open-items', ids }).catch(() => {});
+    send({ type: 'open-items', list: listId, ids }).catch(() => {});
     const n = items.filter((i) => selected.has(i.id) && hasLink(i)).length;
     flash(`Opening ${n} tab${n === 1 ? '' : 's'} with the saved variant and qty shown on each.${n < ids.length ? ` ${ids.length - n} without a link.` : ''}`);
   } });
   const exportSel = h('select', { class: 'btn', 'aria-label': 'Export', 'data-testid': 'export', onchange: (e: Event) => {
     const t = e.target as HTMLSelectElement;
-    const rows = selected.size ? items.filter((i) => selected.has(i.id)) : filterItems(items, f);
-    const stamp = new Date().toISOString().slice(0, 10);
-    if (t.value === 'csv') downloadText(`opencart-${stamp}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
-    if (t.value === 'json') downloadText(`opencart-${stamp}.json`, toJSON(rows), 'application/json');
+    const rows = selected.size ? items.filter((i) => selected.has(i.id)) : filterItems(items, f, sort);
+    if (t.value === 'csv') downloadText(exportName(several && me?.name, 'csv'), toCSV(rows), 'text/csv;charset=utf-8');
+    if (t.value === 'json') downloadText(exportName(several && me?.name, 'json'), toJSON(rows), 'application/json');
     if (t.value) flash(`Exported ${rows.length} item${rows.length === 1 ? '' : 's'}.`);
     t.value = '';
   } }, h('option', { value: '' }, 'Export'), h('option', { value: 'csv' }, 'CSV'), h('option', { value: 'json' }, 'JSON'));
@@ -116,15 +124,27 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     importFile.value = ''; // the same file can be picked again
     if (!file) return;
     try {
-      const r = await importItems(await file.text());
-      if (r.changed.length) send({ type: 'sync', ids: r.changed }).catch(() => {});
+      const text = await file.text(), also = await alsoOn(text, listId);
+      if (also.count && !(await askImport(also))) return tell('Nothing was imported.');
+      const r = await locked('items', async () => { await known(listId); return importItems(text, db); });
+      if (r.changed.length) send({ type: 'sync', list: listId, ids: r.changed }).catch(() => {});
       const bad = r.rejected.slice(0, 5).map((x) => `row ${x.row}${x.name ? ` (${x.name})` : ''}, ${x.why}`).join('; ');
       tell(`Import: ${r.added} added, ${r.updated} updated, ${r.unchanged} unchanged, ${r.rejected.length} rejected.${bad ? ` Rejected: ${bad}${r.rejected.length > 5 ? '; and more' : ''}.` : ''}`);
     } catch (e) { tell('Could not import: ' + ((e as Error).message ?? e)); }
   } });
   const importBtn = h('button', { class: 'btn', 'data-testid': 'import', title: 'Add the items of a JSON export', onclick: () => importFile.click() }, 'Import');
+  /** Questions about the click before stand here, one at a time. */
+  const asked = h('div', { class: 'asked' });
+  const askImport = ({ count: n, on, here }: Awaited<ReturnType<typeof alsoOn>>) => new Promise<boolean>((done) => {
+    const where = [...on.map((name) => `"${name}"`), ...(here ? ['this list'] : [])].join(' and ');
+    tell('');
+    question('import-question', `Already on ${where}: ${n} ${n === 1 ? 'item' : 'items'} of this file`, [
+      ...(on.length ? ['If you import the file here too, the lists hold them separately: a change on one does not change the other.'] : []),
+      ...(here ? [`${here === 1 ? '1 product is' : `${here} products are`} on this list already, for example because of a move or a copy, and would be here twice.`] : []),
+    ], 'Do not import', 'Import here too', done).show((box) => asked.replaceChildren(box));
+  });
   const bulk = h('div', { class: 'bulk', 'data-testid': 'bulk' });
-  const list = h('div', { class: 'list', 'data-testid': 'list' });
+  const list = h('div', { class: 'list', tabindex: -1, 'data-testid': 'list' });
   const viewBtn = (v: View, label: string, sign: 'list' | 'grid') => h('button', { class: 'view-btn', 'aria-label': label, title: label, 'aria-pressed': String(view === v), 'data-testid': 'view-' + v, onclick: () => {
     view = v;
     localStorage.setItem(VIEW_KEY, v);
@@ -132,23 +152,132 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     render();
   } }, icon(sign));
   const viewSwitch = h('div', { class: 'views', role: 'group', 'aria-label': 'View' }, viewBtn('list', 'List', 'list'), viewBtn('gallery', 'Gallery', 'grid'));
-  const sync = mountSync({ read: true });
+  const sync = mountSync({ list: listId, read: true });
 
   const page = (path: string) => browser.runtime.getURL(path as any);
+  const toTab = h('a', { href: page('/list.html'), class: 'btn icon', 'aria-label': 'Open the list in a tab', title: 'Open the list in a tab', target: '_blank' }, icon('open'));
+  const toSettings = h('a', { href: page('/options.html'), class: 'btn icon', 'aria-label': 'Settings', title: 'Settings', target: '_blank' }, icon('gear'));
   const actions = h('nav', { class: 'actions', 'aria-label': 'OpenCart' },
     opts.compact
-      ? h('a', { href: page('/list.html'), class: 'btn icon', 'aria-label': 'Open the list in a tab', title: 'Open the list in a tab', target: '_blank' }, icon('open'))
+      ? toTab
       : h('button', { class: 'btn icon', 'aria-label': 'Open in side panel', title: 'Open in side panel', onclick: async () => {
-        const w = await browser.windows.getCurrent();
-        await (browser as any).sidePanel?.open({ windowId: w.id }).catch(() => flash('Open the side panel from the Chrome side panel menu.'));
+        // The panel opens on the list used last, and that is this one.
+        const [w] = await Promise.all([browser.windows.getCurrent(), setCurrentList(listId).catch(() => {})]);
+        const opened = (browser as any).sidePanel?.open({ windowId: w.id });
+        // One that is open already stays on its list until it is told.
+        browser.runtime.sendMessage({ type: 'show-list', list: listId, window: w.id } satisfies Message).catch(() => {});
+        await opened.catch(() => flash('Open the side panel from the Chrome side panel menu.'));
       } }, icon('panel')),
-    importBtn, importFile, exportSel,
-    h('a', { href: page('/options.html'), class: 'btn icon', 'aria-label': 'Settings', title: 'Settings', target: '_blank' }, icon('gear')));
+    importBtn, importFile, exportSel, toSettings);
+
+  // ---- which list this is
+  const menuSettings = h('a', { href: page('/options.html'), target: '_blank' }, 'Settings');
+  const switcher = mountSwitcher({
+    label: (name) => 'List: ' + name,
+    href: (id) => page('/list.html') + listQuery(id),
+    foot: [h('a', { href: page('/options.html') + '#add-list', target: '_blank', 'data-testid': 'menu-add-list' }, '+ Add a list'), menuSettings],
+    pick: (to) => { const open = unsaved(); if (open.length) askToLeave(open, to); else leave(to); },
+  });
+  /** The page starts anew with the other list, so nothing of this one can stay behind. */
+  const leave = (to: List) => location.assign(listQuery(to.id));
+  /** Items with edits that were not saved. One that was deleted meanwhile cannot be saved any more. */
+  const unsaved = () => items.filter((it) => drafts.get(it.id)?.dirty());
+  function askToLeave(open: Item[], to: List) {
+    if (document.querySelector('.ask-leave')) return; // the side panel can be told again while it asks
+    const box = h('dialog', { class: 'ask-leave', 'aria-labelledby': 'leave-title', 'data-testid': 'unsaved', onclose: () => box.remove() },
+      h('h2', { id: 'leave-title' }, 'Your changes are not saved'),
+      h('p', {}, `You changed ${open.length === 1 ? `"${open[0]!.name}"` : `${open.length} items`} on this list. If you switch to "${to.name}" now, these changes are lost.`),
+      h('div', { class: 'line' },
+        h('button', { class: 'btn primary', autofocus: true, 'data-testid': 'unsaved-stay', onclick: () => box.close() }, 'Stay here'),
+        h('button', { class: 'btn secondary', 'data-testid': 'unsaved-leave', onclick: () => leave(to) }, 'Switch without saving')));
+    document.body.append(box);
+    box.showModal();
+  }
+  const editing = (ids: string[]) => unsaved().find((it) => ids.includes(it.id))?.name;
+  browser.runtime.onMessage.addListener((m: Message, _sender, reply) => {
+    const open = m.type === 'unsaved' && m.list === listId && editing(m.ids);
+    if (open) reply(open); // else no answer: another page may have one
+    if (m.type === 'show-list' && opts.compact && m.list !== listId) Promise.all([browser.windows.getCurrent(), getList(m.list)]).then(([w, to]) => {
+      if (!to || (m.window !== undefined && w.id !== m.window)) return;
+      const open = unsaved();
+      if (open.length) askToLeave(open, to); else leave(to);
+    }).catch(() => {});
+  });
+  const mover = mountSwitcher({ other: 'Move to…', label: () => 'Move to…', keep: (name) => `Keep a copy in ${name}`, pick: (to, copy) => moveTo(to, [...selected], copy) });
+  let moving = false;
+  async function moveTo(to: List, ids: string[], copy: boolean) {
+    const from = me!, open = editing(ids);
+    if (moving) return;
+    if (open) return flash(`Save or cancel your changes to "${open}" first.`);
+    moving = true;
+    asked.replaceChildren();
+    tell(`${copy ? 'Copying' : 'Moving'} ${ids.length} to ${to.name}…`);
+    try {
+      const r = await transfer(from, to, ids, { copy, unsaved: () => editing(ids) }), left = !!r.left.length;
+      tell('');
+      if (r.open) return tell(`Save or cancel your changes to "${r.open}" first. Nothing was ${copy ? 'copied' : 'moved'}.`);
+      if (copy) selected.clear();
+      else for (const id of ids) if (!r.left.some((it) => it.id === id)) selected.delete(id);
+      render();
+      if (r.late) { const { text, ended } = r.late; tell(text); ended.then(() => { if (notice.textContent === text) tell(''); }); }
+      else if (r.done.length && r.by) sayWithUndo(movedText(r, to, copy), left, () => undo(from, to, r.by, copy));
+      else if (left) tell(movedText(r, to, copy));
+      else if (r.done.length) flash(movedText(r, to, copy));
+      else flash('Nothing was moved: these items are no longer on this list.');
+    } catch (e) { tell('Could not finish: ' + ((e as Error).message ?? e) + ' Nothing is lost. Try again.'); } finally { moving = false; keepPlace(); }
+  }
+  /** The button that was clicked is gone. The focus goes to the lines, right behind the message, unless it is somewhere else by now. */
+  function keepPlace() { if (document.activeElement === document.body) list.focus({ preventScroll: true }); }
+  /** stay: the text has to be read, so it stays in the page when Undo goes. */
+  function sayWithUndo(text: string, stay: boolean, undo: () => void) {
+    notice.classList.toggle('toast', !stay);
+    offerUndo(notice, text, undo, () => tell(stay ? text : ''));
+  }
+  async function undo(from: List, to: List, by: string, copy: boolean) {
+    if (moving) return;
+    moving = true;
+    tell('Undoing…');
+    const r = await takeBack(from, to, by, copy);
+    moving = false;
+    if (r.again) sayWithUndo(r.text, true, () => undo(from, to, by, copy));
+    else if (r.stay) tell(r.text);
+    else flash(r.text);
+    keepPlace();
+    r.ended?.then(() => { if (notice.textContent === r.text) tell(''); });
+  }
+  /** With one list the page looks as if there were no others. */
+  function showLists(lists: List[]) {
+    const now = lists.find((l) => l.id === listId);
+    if (me && !now) { document.title = 'OpenCart'; root.replaceChildren(goneBox(me.name, lists[0]!, location.pathname)); return; }
+    me = now;
+    if (!me) return;
+    const many = several = lists.length > 1, first = many && !shell.classList.contains('many');
+    wear(me);
+    shell.classList.toggle('many', many);
+    switcher.set(lists, me);
+    switcher.show(many);
+    mover.set(lists, me);
+    mover.show(many);
+    title.textContent = many ? 'Shopping list: ' + me.name : 'Shopping list';
+    if (!opts.compact) document.title = many ? `${me.name} · OpenCart` : 'OpenCart · Shopping list';
+    const q = many ? listQuery(listId) : '';
+    toTab.href = page('/list.html') + q;
+    toSettings.href = menuSettings.href = page('/options.html') + q;
+    if (!first) return;
+    // In the address, so that a reload shows this list again, whatever another tab shows.
+    history.replaceState(history.state, '', q);
+    // A tab that was opened behind another one counts once someone looks at it.
+    const seen = () => { if (document.visibilityState !== 'visible') return; document.removeEventListener('visibilitychange', seen); setCurrentList(listId).catch(() => {}); };
+    document.addEventListener('visibilitychange', seen);
+    seen();
+  }
   const tools = h('div', { class: 'tools' }, h('label', { class: 'search' }, icon('search'), search), h('div', { class: 'filters' }, tagSel.el, projSel.el, siteSel), !opts.compact && viewSwitch, openBtn);
+  const title = h('h1', { class: 'vh' }, 'Shopping list');
   const shell = h('div', { class: 'shell' + (opts.compact ? ' compact' : '') },
-    h('header', { class: 'bar' }, h('span', { class: 'brand' }, 'OpenCart'), countsBox, finding, actions),
-    h('main', {}, h('h1', { class: 'vh' }, 'Shopping list'), tools, sync.el, bulk, notice, list));
+    h('header', { class: 'bar' }, h('span', { class: 'brand' }, 'OpenCart'), switcher.el, countsBox, finding, actions),
+    h('main', {}, title, tools, sync.el, bulk, asked, notice, list));
   root.replaceChildren(shell);
+  followLists(showLists);
 
   // ---- dynamic parts
   function fillSelect(s: HTMLSelectElement, all: string, values: string[], current: string, label = (v: string) => v) {
@@ -184,7 +313,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
       ...(cheaper.length ? [h('span', {}, `${cheaper.length} cheaper than when you saved`)] : []));
     shell.classList.toggle('bare', !items.length);
 
-    const rows = filterItems(items, f);
+    const rows = filterItems(items, f, sort);
     // Bulk actions only ever touch rows the user can see: drop selections hidden by a filter.
     const visible = new Set(rows.map((r) => r.id));
     for (const id of [...selected]) if (!visible.has(id)) selected.delete(id);
@@ -193,6 +322,15 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     renderBulk(rows);
     tip.during(() => renderList(rows));
   }
+
+  // Built once, so the focus stays on it. It gives way to the bulk actions: a selection is for doing something with it.
+  const sortBy = h('select', { class: 'btn ghost', 'aria-label': 'Sort by', 'data-testid': 'sort-by', onchange: () => { const by = sortBy.value as Sort['by']; setSort({ by, down: SORTS[by].down }); } },
+    ...Object.entries(SORTS).map(([by, s]) => h('option', { value: by }, s.label)));
+  const sortWay = h('button', { class: 'btn ghost', 'data-testid': 'sort-way', title: 'Turn the order around', onclick: () => setSort({ ...sort, down: !sort.down }) });
+  const sorter = h('div', { class: 'sorter', role: 'group', 'aria-label': 'Order' }, sortBy, sortWay);
+  const showSort = () => { sortBy.value = sort.by; sortWay.textContent = SORTS[sort.by].ways[Number(sort.down)]!; };
+  function setSort(next: Sort) { sort = next; localStorage.setItem(SORT_KEY, writeSort(sort)); showSort(); render(); }
+  showSort();
 
   // Built once and never moved: the menu, typed text and focus of the tag field survive every rebuild of the bar.
   let bulkIds: string[] = [];
@@ -215,7 +353,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     if (!selected.size) {
       confirmDelete = false;
       tagIn.clear();
-      swap(bulk, h('label', { class: 'selall' }, all, `${rows.length} shown`));
+      swap(bulk, h('label', { class: 'selall' }, all, `${rows.length} shown`), sorter);
       return;
     }
     const ids = [...selected];
@@ -231,7 +369,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     const del = confirmDelete
       ? h('div', { class: 'confirm', role: 'alert' }, h('p', {}, h('b', {}, `Delete ${ids.length} item${ids.length === 1 ? '' : 's'}? `), sync.connected() ? 'They go to the trash in Notion and disappear from everyone\'s list.' : 'This cannot be undone.'),
           h('button', { class: 'btn danger', 'data-testid': 'confirm-delete', onclick: async () => {
-            try { await removeItems(ids); } catch (e) { flash('Could not delete: ' + e); return; }
+            try { await removeItems(listId, ids); } catch (e) { flash('Could not delete: ' + e); return; }
             selected.clear(); confirmDelete = false; flash(`Deleted ${ids.length}.`);
           } }, 'Delete'),
           h('button', { class: 'btn secondary', onclick: () => { confirmDelete = false; render(); } }, 'Cancel'))
@@ -240,7 +378,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
       h('label', { class: 'selall' }, all, h('span', { 'data-testid': 'selected-count' }, `${ids.length} selected`)),
       tagGroup,
       // Not beside the question: the second click of a double click on Delete would land on it.
-      status, del, ...(confirmDelete ? [] : [clear]));
+      status, mover.el, del, ...(confirmDelete ? [] : [clear]));
   }
 
   function picture(it: Item) {
@@ -307,7 +445,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean }) {
     e.preventDefault();
     const tab = e.button === 1 || e.ctrlKey || e.metaKey;
     const how = tab ? (e.shiftKey ? 'front' : 'behind') : e.shiftKey ? 'window' : 'front';
-    const r = await send({ type: 'open-items', ids: [it.id], how }).catch((error) => ({ error }));
+    const r = await send({ type: 'open-items', list: listId, ids: [it.id], how }).catch((error) => ({ error }));
     if (r?.error) browser.tabs.create({ url: it.url, active: how !== 'behind' }).catch((x) => flash('Could not open: ' + x)); // better without the card than not at all
   };
   const shopLink = (it: Item) => !hasLink(it) ? h('span', {}) : h('a', { class: 'open', href: it.url, target: '_blank', rel: 'noreferrer', 'data-testid': 'row-open', 'aria-label': 'Open ' + it.name + ' in the shop', title: 'Open in the shop', onclick: openShop(it), onauxclick: openShop(it) }, icon('open'));

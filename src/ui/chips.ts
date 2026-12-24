@@ -1,7 +1,9 @@
-import { choiceKey, COLORS, COLORS_KEY, getNotionColors, type ChoiceKind, type Color, type NotionColors } from '../lib/choices';
+import { choiceKey, COLORS, colorsKey, getNotionColors, type ChoiceKind, type Color, type NotionColors } from '../lib/choices';
+import type { ListId } from '../lib/lists';
 
 let notion: NotionColors | null = null;
-let loaded = false;
+/** Whose colours this page shows. None yet: the computed ones. */
+let list: ListId | undefined;
 
 /** Same name, same colour: Notion's colour for the option when connected, else one computed from the name. */
 export function colorOf(kind: ChoiceKind, name: string): Color {
@@ -19,20 +21,19 @@ function recolor() {
 }
 const chipClass = (kind: ChoiceKind, name: string) => `chip c-${colorOf(kind, name)}${kind === 'projects' ? ' proj' : ''}`;
 
-/** Reads the colours Notion gave the options, and follows changes. Safe to call often. */
 const onChanged = (ch: Record<string, { newValue?: unknown }>, area: string) => {
-  if (area === 'local' && ch[COLORS_KEY]) { notion = (ch[COLORS_KEY].newValue as NotionColors | undefined) ?? null; recolor(); }
+  const now = list && ch[colorsKey(list)];
+  if (area === 'local' && now) { notion = (now.newValue as NotionColors | undefined) ?? null; recolor(); }
 };
-function start() {
-  try {
-    if (!browser.storage.onChanged.hasListener(onChanged as never)) browser.storage.onChanged.addListener(onChanged as never);
-    if (!loaded) { loaded = true; getNotionColors().then((c) => { notion = c; recolor(); }).catch(() => {}); }
-  } catch { /* no extension storage: the computed colours stay */ }
+/** From now on the page shows the names of this list: in the colours Notion gave them there, also when those change. */
+export function followColors(of: ListId) {
+  if (list !== of) { list = of; notion = null; recolor(); }
+  if (!browser.storage.onChanged.hasListener(onChanged as never)) browser.storage.onChanged.addListener(onChanged as never);
+  getNotionColors(of).then((c) => { if (list === of) { notion = c; recolor(); } }).catch(() => {});
 }
 
 /** A coloured chip. The name is only ever set as text, and is shortened on screen by CSS with the whole name in the title. */
 export function chip(kind: ChoiceKind, name: string, onRemove?: () => void): HTMLElement {
-  start();
   const el = document.createElement('span');
   el.className = chipClass(kind, name);
   el.dataset.chip = kind;

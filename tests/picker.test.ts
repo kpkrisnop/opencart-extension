@@ -2,16 +2,19 @@ import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { db } from '../src/lib/db';
-import { COLORS, COLORS_KEY, setNotionColors } from '../src/lib/choices';
+import { dbOf } from '../src/lib/db';
+import { MAIN } from '../src/lib/lists';
+import { COLORS, colorsKey, setNotionColors } from '../src/lib/choices';
 import { emptyExtracted } from '../src/lib/extracted';
 import { toItem } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
 import { mountApp } from '../src/ui/app';
-import { colorOf } from '../src/ui/chips';
+import { colorOf, followColors } from '../src/ui/chips';
 import { facets, filterItems, emptyFilters, withTag } from '../src/ui/logic';
 import { picker, type PickerOpts } from '../src/ui/picker';
 import { apart, ratio, tokens } from './contrast';
+
+const db = dbOf(MAIN);
 
 const mk = (n: string, o: Partial<Item> = {}): Item => ({ ...toItem({ ...emptyExtracted(), name: 'Item ' + n, price: 10, currency: 'THB', url: 'https://x.test/' + n, productId: n, qty: 1 }, { site: 's', capturedFrom: 'item', adapterVersion: null }), id: n, ...o });
 const until = (ok: () => unknown) => vi.waitFor(async () => { if (!(await ok())) throw new Error('not yet'); });
@@ -209,7 +212,7 @@ describe('picker', () => {
 });
 
 describe('colours', () => {
-  beforeEach(() => fakeBrowser.reset());
+  beforeEach(() => { fakeBrowser.reset(); followColors(MAIN); });
   it('a name always gets the same colour, whatever its case, and never a grey', () => {
     expect(colorOf('tags', 'Desk')).toBe(colorOf('tags', ' desk '));
     const used = new Set(['a', 'b', 'c', 'desk', 'kitchen', 'ที่นอน', '家具', 'x1', 'x2', 'x3', 'x4', 'x5'].map((n) => colorOf('tags', n)));
@@ -221,11 +224,11 @@ describe('colours', () => {
     document.body.replaceChildren(p.el);
     const chip = p.el.querySelector('.chip')!;
     const own = colorOf('tags', 'desk');
-    await setNotionColors({ tags: { desk: own === 'pink' ? 'blue' : 'pink' }, projects: {} });
+    await setNotionColors(MAIN, { tags: { desk: own === 'pink' ? 'blue' : 'pink' }, projects: {} });
     await until(() => !chip.classList.contains('c-' + own));
     expect(chip.classList.contains('c-' + (own === 'pink' ? 'blue' : 'pink'))).toBe(true);
     expect(p.el.querySelector('.chip')).toBe(chip);
-    await setNotionColors(null);
+    await setNotionColors(MAIN, null);
     await until(() => chip.classList.contains('c-' + own));
   });
   it('every colour can be read at 4.5:1 on every line, chip and menu, and is not the red of delete or the yellow of a lower price', () => {
@@ -268,7 +271,7 @@ describe('inside the list', () => {
     root = document.createElement('div');
     document.body.replaceChildren(root);
     await db.items.bulkPut([mk('a', { tags: ['Desk'], project: 'Shed' }), mk('b', { tags: ['desk', 'x'] })]);
-    mountApp(root, { compact: false });
+    mountApp(root, { compact: false, list: MAIN });
     await until(() => rows().length === 2);
   });
 
@@ -331,7 +334,7 @@ describe('inside the list', () => {
 
   it('the Notion colour of an option reaches the rows', async () => {
     const want = colorOf('tags', 'x') === 'pink' ? 'blue' : 'pink';
-    await browser.storage.local.set({ [COLORS_KEY]: { tags: { x: want }, projects: {} } });
+    await browser.storage.local.set({ [colorsKey(MAIN)]: { tags: { x: want }, projects: {} } });
     await until(() => root.querySelector('.chip[data-name=x]')?.classList.contains('c-' + want));
   });
 });

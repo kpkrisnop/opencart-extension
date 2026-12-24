@@ -1,20 +1,26 @@
 import Dexie, { type Table } from 'dexie';
 import { loadAdapters, SHOPS_KEY } from './adapters';
+import { GONE, localName, MAIN, REMOVED_KEY, removedLists, type ListId } from './lists';
 import { currentKey, mergeItem } from './merge';
 import { fromV1 } from './migrate';
+import type { Arrival } from './move';
 import type { Row } from '../sinks/rows';
 import type { Item } from './schema';
 
+/** One list. Get it with dbOf(): there is no database that is used when none is named. */
 export class OpenCartDB extends Dexie {
+  /** Whose lines these are. */
+  readonly list: ListId;
   items!: Table<Item, string>;
   /** The untouched V1 rows, kept in case the upgrade got something wrong. */
   itemsV1!: Table<any, string>;
   /** What was last seen in Notion, per data source and item. */
   rows!: Table<Row, [string, string]>;
-  /** Lines deleted here whose Notion row still has to go to the trash. */
-  deleted!: Table<{ ds: string; id: string }, [string, string]>;
-  constructor(name = 'opencart') {
+  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. With "arrival": what a move brought here, see move.ts. */
+  deleted!: Table<{ ds: string; id: string; sent?: true; arrival?: Arrival }, [string, string]>;
+  constructor(name: string) {
     super(name);
+    this.list = name.startsWith('opencart-') ? (name.slice('opencart-'.length) as ListId) : MAIN;
     this.version(1).stores({ items: 'id, site, project, status, *tags, updatedAt' });
     // One transaction: if any step fails, the V1 database stays as it was.
     this.version(2).stores({ items: 'id, productKey, site, project, status, *tags, updatedAt', itemsV1: 'id' }).upgrade(async (tx) => {
@@ -23,18 +29,24 @@ export class OpenCartDB extends Dexie {
       await tx.table('items').bulkPut(rows.map(fromV1));
     });
     this.version(3).stores({ rows: '[ds+id], ds', deleted: '[ds+id], ds' });
+    // At every opening, also when Dexie opens it again by itself: a page that asked just before the list was removed has made its database again.
+    if (this.list !== MAIN) this.on('ready', async () => {
+      if (!(await removedLists()).includes(this.list)) return;
+      setTimeout(() => { this.close(); Dexie.delete(this.name).catch(() => {}); });
+      throw new Error(GONE);
+    }, true);
     // A page of the old version, still open while the extension updates, can write a V1 row after the upgrade.
     this.on('ready', async (vip) => {
-      const rows = await this.items.filter((r) => !r.variants).toArray();
+      const own = vip as OpenCartDB; // not "this": after waiting for extension storage that would wait for this very hook, forever
+      const rows = await own.items.filter((r) => !r.variants).toArray();
       if (rows.length) {
-        await this.itemsV1.bulkPut(rows);
-        await this.items.bulkPut(rows.map(fromV1));
+        await own.itemsV1.bulkPut(rows);
+        await own.items.bulkPut(rows.map(fromV1));
       }
       // Never a reason not to open the list: a key that stays wrong is corrected at the next opening.
-      // From here on only "vip": after waiting for extension storage, "this" would wait for this very hook, forever.
       try {
         await loadAdapters();
-        await correctKeys(vip as OpenCartDB);
+        await correctKeys(own);
       } catch (e) { console.error('OpenCart: product keys', e); }
     });
   }
@@ -52,16 +64,28 @@ export async function correctKeys(database: OpenCartDB) {
   });
 }
 
-export const db = new OpenCartDB();
+const open = new Map<ListId, OpenCartDB>();
+/** The lines of one list. The database is made at the first use, so ask only for a list that there is. */
+export function dbOf(list: ListId): OpenCartDB {
+  let db = open.get(list);
+  if (!db) open.set(list, (db = new OpenCartDB(localName(list))));
+  return db;
+}
+
+/** For a list that was removed: it cannot be opened again from here, and holds up nobody who deletes it. */
+export const closeList = (list: ListId) => open.get(list)?.close();
+browser.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && REMOVED_KEY in changes) removedLists().then((ids) => ids.forEach(closeList)).catch((e) => console.error('OpenCart: lists', e));
+});
 
 // The worker stored other adapters: every open page and the worker itself follow. Each corrects the keys after it has the new
 // adapters, so a page that was still using the old ones cannot have the last word.
 browser.storage.onChanged?.addListener((changes, area) => {
-  if (area === 'local' && SHOPS_KEY in changes) loadAdapters().then(() => correctKeys(db)).catch((e) => console.error('OpenCart: product keys', e));
+  if (area === 'local' && SHOPS_KEY in changes) loadAdapters().then(() => Promise.all([...open.values()].map(correctKeys))).catch((e) => console.error('OpenCart: product keys', e));
 });
 
 /** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost. */
-export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB = db): Promise<void> {
+export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB): Promise<void> {
   return database.transaction('rw', database.items, database.deleted, async () => {
     await database.items.bulkDelete(ids);
     if (ds) await database.deleted.bulkPut(ids.map((id) => ({ ds, id })));
@@ -93,14 +117,15 @@ export interface Duplicate {
 export interface SaveResult { saved: { item: Item; merged: boolean }[]; duplicates: Duplicate[] }
 
 const isOpen = (it: Item) => it.status === 'want' || it.status === 'in-cart';
-const latest = (lines: Item[], by: 'createdAt' | 'updatedAt') => lines.reduce<Item | undefined>((a, b) => (a && a[by] >= b[by] ? a : b), undefined);
+const latest = (lines: Item[]) => lines.reduce<Item | undefined>((a, b) => (a && a.updatedAt >= b.updatedAt ? a : b), undefined);
 
 /**
  * Save captured items as list lines. An open line of the same product in the same project is never changed without an
- * answer; another project, or only bought/dropped lines, makes a new line. Check and write are one transaction.
+ * answer; another project, or only bought/dropped lines, makes a new line. Check and write are one transaction,
+ * and look only in this list.
  * answers: one for all duplicates, or one per productKey (a duplicate without an answer is returned again).
  */
-export function saveItems(items: Item[], answers: Answer | Record<string, Answer> = {}, database: OpenCartDB = db): Promise<SaveResult> {
+export function saveItems(items: Item[], answers: Answer | Record<string, Answer>, database: OpenCartDB): Promise<SaveResult> {
   return database.transaction('rw', database.items, async () => {
     // Two rows of one cart can be the same choice: one line with their quantities added.
     const fresh = new Map<string, Item>();
@@ -112,13 +137,12 @@ export function saveItems(items: Item[], answers: Answer | Record<string, Answer
     for (const [productKey, it] of fresh) {
       const lines = await database.items.where('productKey').equals(productKey).toArray();
       const open = lines.filter(isOpen);
-      const here = latest(open.filter((l) => l.project === it.project), 'updatedAt');
-      const existing = here ?? (it.project === null ? latest(open, 'updatedAt') : undefined);
+      const here = latest(open.filter((l) => l.project === it.project));
+      const existing = here ?? (it.project === null ? latest(open) : undefined);
       const allowed: Answer[] = here ? ['add', 'replace'] : ['add', 'replace', 'separate'];
       const answer = typeof answers === 'string' ? answers : answers[productKey];
       if (!existing || (answer === 'separate' && allowed.includes(answer))) {
-        const aliases = [...new Set([...(latest(lines, 'createdAt')?.aliases ?? []), ...it.aliases])];
-        saved.push({ item: { ...it, aliases }, merged: false });
+        saved.push({ item: it, merged: false });
       } else if (answer && allowed.includes(answer)) saved.push({ item: mergeItem(existing, it, answer as 'add' | 'replace'), merged: true });
       else duplicates.push({ productKey, existing, fresh: it, answers: allowed });
     }

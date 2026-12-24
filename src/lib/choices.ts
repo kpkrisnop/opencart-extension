@@ -1,3 +1,5 @@
+import { listKey, type ListId } from './lists';
+
 /** Tags and projects as named, coloured choices. The Notion side writes the colours, the pickers and chips read them. */
 export const COLORS = ['default', 'gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const;
 export type Color = (typeof COLORS)[number];
@@ -13,7 +15,7 @@ export function choiceName(s: string): string {
 /** "Desk" and "desk" are one choice, as in Notion. */
 export const choiceKey = (s: string) => choiceName(s).toLowerCase();
 
-/** browser.storage.local key. Absent while Notion is not connected. Watch it with browser.storage.onChanged. */
-export const COLORS_KEY = 'notionColors';
-export const getNotionColors = async (): Promise<NotionColors | null> => ((await browser.storage.local.get(COLORS_KEY))[COLORS_KEY] as NotionColors | undefined) ?? null;
-export const setNotionColors = (c: NotionColors | null) => (c ? browser.storage.local.set({ [COLORS_KEY]: c }) : browser.storage.local.remove(COLORS_KEY));
+/** browser.storage.local key. Absent while the list is not connected to Notion. Watch it with browser.storage.onChanged. */
+export const colorsKey = (list: ListId) => listKey('notionColors', list);
+export const getNotionColors = async (list: ListId): Promise<NotionColors | null> => ((await browser.storage.local.get(colorsKey(list)))[colorsKey(list)] as NotionColors | undefined) ?? null;
+export const setNotionColors = (list: ListId, c: NotionColors | null) => (c ? browser.storage.local.set({ [colorsKey(list)]: c }) : browser.storage.local.remove(colorsKey(list)));

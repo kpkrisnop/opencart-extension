@@ -146,11 +146,6 @@ describe('saveItems', () => {
     // Now a line without a project exists: that one is meant, and "separate" makes no sense any more.
     expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ existing: { project: null }, answers: ['add', 'replace'] }]);
   });
-  it('a new line copies the aliases of the latest line of the product', async () => {
-    const at = (day: string, aliases: string[]) => ({ ...line({}, { now: `2026-12-${day}T00:00:00Z` }), aliases, status: 'bought' as const });
-    const d = await store(at('02', ['new']), at('01', ['old']));
-    expect((await saveItems([line()], {}, d)).saved[0]!.item.aliases).toEqual(['new']);
-  });
   it('two saves at the same moment cannot both make a line', async () => {
     const d = await store();
     const res = await Promise.all([saveItems([line()], {}, d), saveItems([line()], {}, d)]);

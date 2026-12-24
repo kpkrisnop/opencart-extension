@@ -26,6 +26,12 @@ describe('JSON import', () => {
     expect(await importItems(text, to)).toEqual({ added: 0, updated: 0, unchanged: 13, rejected: [], changed: [] });
     expect(await all(to)).toEqual(await all(from));
   });
+  it('a backup of 1.7.0 with aliases is read as it is, and a new one still has the field', async () => {
+    const d = await open(name()), old = v2('1', { aliases: ['tube', 'ท่อ'] });
+    expect(await importItems(JSON.stringify([old]), d)).toMatchObject({ added: 1, rejected: [] });
+    expect(await all(d)).toMatchObject([{ aliases: ['tube', 'ท่อ'] }]);
+    expect(JSON.parse(toJSON([v2('2')]))).toMatchObject([{ aliases: [] }]);
+  });
   it('a V1 export gives what the migration gives', async () => {
     const at = name();
     const before = await v1Database(at);

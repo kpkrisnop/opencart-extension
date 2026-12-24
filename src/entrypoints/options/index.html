@@ -18,44 +18,32 @@
             <label for="opencart-your-name">Your name</label>
             <input id="opencart-your-name" name="opencart-your-name" class="field" autocomplete="name" maxlength="60" aria-describedby="name-help" data-testid="name" />
             <p id="name-help" class="help">Others see it next to the items and prices you save. Kept on this computer and, when you share the list, in Notion.</p>
-            <button class="btn secondary" data-testid="save-name">Save</button>
+            <button class="btn secondary" data-testid="save-name" hidden>Save</button>
           </form>
           <p id="name-msg" role="status" data-testid="name-msg"></p>
         </div>
       </section>
       <section>
-        <h2>Shared list</h2>
+        <h2 id="lists-title">Lists</h2>
         <div>
-          <p id="state" data-testid="state" role="status"></p>
-          <div id="sync-status"></div>
-          <div id="sync" class="line" hidden>
-            <button id="sync-all" class="btn primary" data-testid="sync-all">Sync now</button>
-            <button id="disconnect" class="btn secondary erase" data-testid="disconnect">Disconnect</button>
+          <ul id="lists" class="cards" aria-labelledby="lists-title" data-testid="lists"></ul>
+          <div class="after">
+            <button id="add-list" type="button" class="btn secondary" data-testid="add-list">Add a list</button>
+            <p id="lists-msg" class="msg" role="status" data-testid="lists-msg"></p>
           </div>
-          <form id="token-form">
-            <label for="token">Notion key (API token)</label>
-            <div class="line">
-              <input id="token" class="field" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-help" data-testid="token" />
-              <button class="btn primary" data-testid="connect">Connect</button>
-            </div>
-            <p id="token-help" class="help">Like a password: anyone who has it can read, change and delete the whole list. Kept only in this browser and sent only to api.notion.com.</p>
-          </form>
-          <div id="target" hidden>
-            <label for="db">Use an existing database</label>
-            <div class="line"><select id="db" class="field" aria-describedby="db-help" data-testid="db"></select><button id="use" class="btn primary" data-testid="use">Use this one</button></div>
-            <details>
-              <summary>The database is not in the list</summary>
-              <ol id="db-help" class="help">
-                <li>First computer only: in Notion, make an empty table database.</li>
-                <li>Open the database, then its menu ••• &gt; Connections, and add your connection.</li>
-                <li>Press Connect above, then choose the database here. Missing columns are added to it.</li>
-              </ol>
-            </details>
-            <label for="page">Or create one inside a page</label>
-            <div class="line"><select id="page" class="field" aria-describedby="page-help" data-testid="page"></select><button id="create" class="btn secondary" data-testid="create">Create database</button></div>
-            <p id="page-help" class="help">Only for the first computer, and only if you shared a page with the key. No page here is fine: the key then sees nothing but your database.</p>
+        </div>
+      </section>
+      <section>
+        <h2 id="keys-title">Notion keys</h2>
+        <div>
+          <ul id="keys" class="cards" aria-labelledby="keys-title" data-testid="keys" hidden></ul>
+          <div class="after" data-testid="keys-after">
+            <p id="no-key" class="lead" hidden>No key yet. You need one only to share a list through Notion.</p>
+            <button id="add-key" type="button" class="btn secondary" data-testid="add-key">Add a key</button>
+            <div id="key-form"></div>
+            <p id="key-decides" class="help" hidden>The key decides what a person can see. Give each group a key of its own.</p>
+            <p id="keys-msg" class="msg" role="status" data-testid="keys-msg"></p>
           </div>
-          <p id="msg" role="status" aria-live="polite" data-testid="msg"></p>
         </div>
       </section>
       <section aria-labelledby="shops-title" data-testid="shops">

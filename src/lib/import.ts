@@ -1,5 +1,6 @@
 import { loadAdapters } from './adapters';
-import { db, type OpenCartDB } from './db';
+import { dbOf, type OpenCartDB } from './db';
+import { getLists, type ListId } from './lists';
 import { idIsKey, productKey } from './merge';
 import { fromV1 } from './migrate';
 import { noteImported } from './names';
@@ -29,8 +30,30 @@ function read(row: any): Item | string {
   return `${i.path.join('.')}: ${i.message}`;
 }
 
-/** Add the items of a JSON export (V1 or V2) to the list. For an id that is already there the newer updatedAt wins, but "bought" on either side stays: losing it means buying twice. Bad rows are skipped and reported. */
-export async function importItems(text: string, database: OpenCartDB = db): Promise<ImportReport> {
+/** What of this file is on a list already, by id or as the same product in the same variant: an item that was moved has a new id. An id that is
+ *  on this list is only brought up to date and does not count. here: products that are on this list with another id. With one list nothing counts, as before there were several. */
+export async function alsoOn(text: string, list: ListId): Promise<{ count: number; on: string[]; here: number }> {
+  const out = { count: 0, on: [] as string[], here: 0 }, lists = await getLists();
+  let rows: unknown;
+  try { rows = JSON.parse(text); } catch { return out; } // the import says what is wrong
+  if (!Array.isArray(rows) || lists.length < 2) return out;
+  await loadAdapters().catch(() => {});
+  const own = new Set(await dbOf(list).items.toCollection().primaryKeys());
+  // A line from V1 or from Notion can have a key of its own, and one that was moved from there gets the usual one. So all of them are looked for.
+  const file = rows.flatMap((row) => { const it = read(row); return typeof it === 'string' || own.has(it.id) ? [] : [{ id: it.id, keys: [it.productKey, String(row.productKey), productKey(it.site, it.productId, it.variants)] }]; }), found = new Set<string>();
+  for (const l of lists) {
+    const items = await dbOf(l.id).items.toArray(), ids = new Set(items.map((it) => it.id)), keys = new Set(items.map((it) => it.productKey));
+    const there = file.filter((it) => ids.has(it.id) || it.keys.some((k) => keys.has(k)));
+    for (const it of there) found.add(it.id);
+    if (l.id === list) out.here = there.length;
+    else if (there.length) out.on.push(l.name);
+  }
+  out.count = found.size;
+  return out;
+}
+
+/** Add the items of a JSON export (V1 or V2) to this list. For an id that is already there the newer updatedAt wins, but "bought" on either side stays: losing it means buying twice. Bad rows are skipped and reported. */
+export async function importItems(text: string, database: OpenCartDB): Promise<ImportReport> {
   let rows: unknown;
   try { rows = JSON.parse(text); } catch { throw new Error('This is not a JSON file.'); }
   if (!Array.isArray(rows)) throw new Error('This is not an OpenCart export: it should hold a list of items.');
@@ -42,7 +65,7 @@ export async function importItems(text: string, database: OpenCartDB = db): Prom
     if (typeof it === 'string') out.rejected.push({ row: i + 1, name: String(row?.name ?? '').slice(0, 60), why: it });
     else good.push(it);
   });
-  await noteImported(good.filter((it) => !it.addedBy).map((it) => it.id)); // first: a line must not be here without the note
+  await noteImported(good.filter((it) => !it.addedBy).map((it) => it.id), database.list); // first: a line must not be here without the note
   await database.transaction('rw', database.items, async () => {
     for (const it of good) {
       const old = await database.items.get(it.id);
