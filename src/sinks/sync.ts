@@ -216,28 +216,37 @@ const getPage = async (p: Pass, id: string) => readPage(await p.api('GET', '/pag
 /** What is known about the row of an item. For a line that was deleted here it is kept a while for Undo, and says nothing about a row that appears now. */
 const rowOf = async (p: Pass, id: string) => { const r = await p.db.rows.get([p.ds, id]); return r?.trashed && !(await p.db.items.get(id)) ? undefined : r; };
 
-/** Store what a row holds now. The item is read inside the transaction, so an edit made while Notion answered is seen. sent: the keys of what was just written to it. */
-async function apply(p: Pass, page: Page, { force = false, sent }: { force?: boolean; sent?: Record<string, string> } = {}) {
+const freshRow = (p: Pass, page: Page): Row => ({ ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} });
+/** Our own row, whose answer was lost. What differs from what was sent was changed since, here or there. */
+function ownRow(p: Pass, page: Page, made: Sent): Row {
+  const row = freshRow(p, page), { Status, ...keys } = made.keys;
+  // It was made as bought, so another status here was chosen knowing that. Not when the row was edited later: that "bought" can be someone else's.
+  if (Status !== 'bought' || Math.abs(Date.parse(page.edited) - Date.parse(made.at)) > LATE_MS) return { ...row, sent: made };
+  return { ...row, seen: { Status }, mine: { Status }, sent: { ...made, keys } };
+}
+
+/** Store what a row holds now. The item is read inside the transaction, so an edit made while Notion answered is seen. sent: the keys of what was just written to it.
+ *  back: a line that OpenCart deleted comes back with it, in the same step in which its delete ends. */
+async function apply(p: Pass, page: Page, { force = false, sent, back = false }: { force?: boolean; sent?: Record<string, string>; back?: boolean } = {}) {
   const queued = await pending(p.list), made = await creating(p.ds, page.itemId);
   const stored = await p.db.transaction('rw', p.db.items, p.db.rows, p.db.deleted, async () => {
     const at: [string, string] = [p.ds, page.itemId];
-    const old = await rowOf(p, page.itemId);
-    if (await p.db.deleted.get(at)) {
+    const note = await p.db.deleted.get(at), used = back ? note?.used : undefined, old = await (used ? p.db.rows.get(at) : rowOf(p, page.itemId));
+    if (note && !used) {
       // Deleted while its row was being made: sendDeletes needs the page, a search may not show it yet.
       if (sent && !(await p.db.rows.get(at))) await p.db.rows.put({ ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} });
       return;
     }
     if (old && old.pageId !== page.id && !force && !older(page, { created: old.created, id: old.pageId })) return;
     if (old && old.pageId === page.id && page.edited < old.edited) return; // an old answer
-    const item = await p.db.items.get(page.itemId);
-    const fresh: Row = { ds: p.ds, id: page.itemId, pageId: page.id, created: page.created, edited: page.edited, seen: {}, mine: {} };
-    // made: our own row, whose answer was lost. What differs from what was sent was changed since, here or there.
-    const base = sent ? agree(old ?? fresh, page, sent) : made ? { ...fresh, sent: made } : old;
+    const item = (await p.db.items.get(page.itemId)) ?? used;
+    const base = sent ? agree(old ?? freshRow(p, page), page, sent) : made ? ownRow(p, page, made) : old;
     const changedHere = item && (queued.includes(item.id) || item.updatedAt >= p.startedAt);
     const next = merge(item, base, page, p.ds, changedHere ? (item.updatedAt.slice(0, 16) >= page.edited.slice(0, 16) ? 'newer' : 'older') : undefined);
     // Written only when something changed: every write redraws the open lists.
     if (next.item !== item) await p.db.items.put(next.item);
     if (JSON.stringify(next.row) !== JSON.stringify(old)) await p.db.rows.put(next.row);
+    if (used) await p.db.deleted.delete(at);
     return true;
   });
   if (made && stored) await madeOrGone(p.ds, page.itemId);
@@ -286,8 +295,10 @@ async function databaseInUse(p: Pass): Promise<boolean> {
 /** A delete of this computer was taken back: the row comes out of the trash, with what others changed on it before. */
 async function restore(p: Pass, id: string): Promise<Page | undefined> {
   const row = await rowOf(p, id);
-  if (!row?.trashed) return;
-  const page = readPage(await p.api('PATCH', '/pages/' + row.pageId, { in_trash: false }), p.title);
+  return row?.trashed ? untrash(p, row.pageId) : undefined;
+}
+async function untrash(p: Pass, id: string): Promise<Page> {
+  const page = readPage(await p.api('PATCH', '/pages/' + id, { in_trash: false }), p.title);
   if (page.trashed) throw new NotionError(404, 'in_trash', ''); // with the database, or something around it
   return page;
 }
@@ -349,18 +360,29 @@ async function trashedAfter(p: Pass, id: string, e: unknown): Promise<Page> {
   throw e;
 }
 
-/** Again only after looking: the first request may have been saved, and the row restored since. */
-async function trash(p: Pass, id: string) {
+/** Again only after looking: the first request may have been saved, and the row restored since. Gives the page as it is in the trash, undefined when it is gone for good. */
+async function trash(p: Pass, id: string): Promise<Page | undefined> {
   for (let attempt = 1; ; attempt++) {
-    try { return await p.api('PATCH', '/pages/' + id, { in_trash: true }); } catch (e) {
+    try { return readPage(await p.api('PATCH', '/pages/' + id, { in_trash: true }), p.title); } catch (e) {
       if (!(e instanceof NotionError)) throw e;
       if (e.status === 404) return;
       if (!(e.busy || e.unsure) || attempt >= MAX_SENDS) return trashedAfter(p, id, e);
       await pause(e, attempt);
-      if ((await getPage(p, id)).trashed) return;
+      const page = await getPage(p, id);
+      if (page.trashed) return page;
     }
   }
 }
+
+/** Whether someone else has marked a line as bought that OpenCart deleted by itself, and this computer did not know: what the sync would make of the line if it were still here. */
+async function boughtMeanwhile(p: Pass, id: string, used: Item, page: Page | undefined): Promise<boolean> {
+  if (page?.itemId !== id) return false;
+  const made = await creating(p.ds, id);
+  if (made?.keys.Status === 'bought') return false; // it was never anything else in Notion: that is our own
+  return merge(used, made ? ownRow(p, page, made) : await p.db.rows.get([p.ds, id]), page, p.ds).item.status === 'bought';
+}
+/** "Bought" wins: the row stays, or comes out of the trash again, and the line comes back. */
+const comeBack = async (p: Pass, page: Page) => apply(p, page.trashed ? await untrash(p, page.id) : page, { force: true, back: true });
 
 async function sendDeletes(p: Pass) {
   const notes = await p.db.deleted.where('ds').equals(p.ds).toArray();
@@ -377,15 +399,24 @@ async function sendDeletes(p: Pass) {
           theirs = !!page?.trashed && (await databaseInUse(p)); // else it only looks so, because something around it is in the trash
         }
         const pages = new Set(theirs ? [] : [...(row ? [row.pageId] : []), ...found]);
+        const used = (await p.db.deleted.get([p.ds, id]))?.used;
+        // Asked for each page itself, because a search can be a little behind.
+        if (used) for (const at of pages) {
+          const page = await getPage(p, at).catch((e) => { if (e instanceof NotionError && e.status === 404) return undefined; throw e; });
+          if (await boughtMeanwhile(p, id, used, page)) return comeBack(p, page!);
+        }
         // Undo can come at any moment. With the note it takes away that the row was to go; once that was sent, the note stays and the item is there again.
         const goes = !pages.size || (await p.db.transaction('rw', p.db.items, p.db.deleted, async () => {
-          if ((await p.db.items.get(id)) || !(await p.db.deleted.get([p.ds, id]))) return false;
-          await p.db.deleted.put({ ds: p.ds, id, sent: true });
+          const note = await p.db.deleted.get([p.ds, id]);
+          if (!note || (await p.db.items.get(id))) return false;
+          await p.db.deleted.put({ ...note, sent: true });
           return true;
         }));
         if (!goes) return;
         for (const page of pages) {
-          await trash(p, page);
+          const last = await trash(p, page);
+          // Set between the look and the trash. "sent" is stored, so a pass that is cut off here is made good by the next look.
+          if (used && (await boughtMeanwhile(p, id, used, last))) return comeBack(p, last!);
           p.gone.add(page);
         }
         // Its row may still appear, and would bring the line back: keep the delete until then.

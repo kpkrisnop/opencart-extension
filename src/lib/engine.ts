@@ -1,6 +1,7 @@
 import type { Adapter, FieldName, Page, Source } from './adapter-schema';
 import { applyTransform, parsePrice } from './transforms';
 import { emptyExtracted, type Extracted } from './extracted';
+import { nameFits, rowLink, type PageDataRow } from './page-data';
 import type { Variant } from './schema';
 import { parseVariants } from './variants';
 
@@ -13,6 +14,8 @@ export interface Ctx {
   site?: string;
   /** The row's quantity, for sources with "perQty". */
   qty?: number | null;
+  /** The row's page data, for "page-data" sources. */
+  data?: PageDataRow['values'];
 }
 
 const NUMERIC: FieldName[] = ['price', 'originalPrice', 'qty'];
@@ -100,6 +103,10 @@ export function readSource(src: Source, ctx: Ctx): string | string[] | null {
   switch (src.from) {
     case 'const':
       return src.value === undefined ? null : String(src.value);
+    case 'page-data': {
+      const vals = src.keys!.map((k) => ctx.data?.[k] ?? '');
+      return vals.includes('') ? null : vals.join(src.join ?? '.');
+    }
     case 'url': {
       if (!src.pattern) return ctx.url;
       const m = ctx.url.match(new RegExp(src.pattern, src.flags));
@@ -187,6 +194,12 @@ function readPairs(src: Source, ctx: Ctx): Variant[] {
   });
 }
 
+/** A time as the page has it: seconds or milliseconds since 1970, or text. As ISO text, because times are compared as text. */
+function isoTime(v: string): string | null {
+  const t = new Date(/^\d{9,10}$/.test(v) ? Number(v) * 1000 : /^\d{12,13}$/.test(v) ? Number(v) : v);
+  return Number.isNaN(t.getTime()) ? null : t.toISOString();
+}
+
 const hostOf = (url: string, base?: string) => { try { return new URL(url, base).hostname; } catch { return ''; } };
 
 /** The page is on the shop's domain or a subdomain of it. */
@@ -232,6 +245,11 @@ export function readField(field: FieldName, sources: Source[], ctx: Ctx): string
       if (n !== null) return n;
       continue;
     }
+    if (field === 'orderSeen') {
+      const at = isoTime(v);
+      if (at) return at;
+      continue;
+    }
     return field === 'images' ? [v] : v;
   }
   return null;
@@ -260,7 +278,7 @@ export function findPage(adapters: Adapter[], url: string): { adapter: Adapter; 
 
 /** Selectors the browser does not accept. The schema cannot tell: that takes a document. */
 export function badSelectors(pages: Page[], doc: Document): string[] {
-  const all = pages.flatMap((p) => [typeof p.waitFor === 'object' ? p.waitFor.sel : p.waitFor, p.row,
+  const all = pages.flatMap((p) => [typeof p.waitFor === 'object' ? p.waitFor.sel : p.waitFor, p.row, p.data?.start,
     ...Object.values(p.fields).flatMap((sources) => (sources ?? []).flatMap((s) => [s.sel, s.closest, s.pair?.label, s.pair?.value]))]);
   const empty = doc.createDocumentFragment();
   return [...new Set(all)].filter((sel): sel is string => {
@@ -280,11 +298,21 @@ export function waitForSelector(doc: Document, sel: string, timeout = 8000): Pro
   });
 }
 
-/** Run one adapter page. Item mode returns one record, cart mode one per row that has a name or url. */
-export function runPage(page: Page, doc: Document, url: string, site?: string): Partial<Extracted>[] {
+/** The row's page data, or nothing. The page can change between the two reads, so the row's link, name and order number must be the same in both. */
+function ownData(page: Page, ctx: Ctx, data: PageDataRow | undefined): Ctx['data'] {
+  if (!data || data.link !== rowLink(ctx.root as Element)) return undefined;
+  const shows = (field: 'name' | 'orderId') => (page.fields[field] ? String(readField(field, page.fields[field], ctx) ?? '') : ''), { name, orderId } = data.values ?? {}; // the page can answer anything
+  return typeof name === 'string' && name.trim() && nameFits(name, shows('name')) && (orderId === undefined || String(orderId) === shows('orderId')) ? data.values : undefined;
+}
+
+/** Run one adapter page. Item mode returns one record, cart and orders mode one per row that has a name or url. data: one for each row. */
+export function runPage(page: Page, doc: Document, url: string, site?: string, data?: PageDataRow[]): Partial<Extracted>[] {
   if (page.type === 'item') return [runFields(page.fields, { doc, url, root: doc, site })];
   return [...doc.querySelectorAll(page.row!)]
-    .map((row) => runFields(page.fields, { doc, url, root: row, site }))
+    .map((row, i) => {
+      const ctx: Ctx = { doc, url, root: row, site };
+      return runFields(page.fields, data ? { ...ctx, data: ownData(page, ctx, data[i]) } : ctx);
+    })
     .filter((r) => r.name || r.url);
 }
 

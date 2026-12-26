@@ -1,9 +1,11 @@
 import Dexie, { type Table } from 'dexie';
 import { loadAdapters, SHOPS_KEY } from './adapters';
 import { GONE, localName, MAIN, REMOVED_KEY, removedLists, type ListId } from './lists';
-import { currentKey, mergeItem } from './merge';
+import { currentKey, productKey } from './merge';
 import { fromV1 } from './migrate';
 import type { Arrival } from './move';
+import type { Purchase } from './purchases';
+import { known, planSave, projectKey, seenText, sumRows, type Answers, type Duplicate } from './save-plan';
 import type { Row } from '../sinks/rows';
 import type { Item } from './schema';
 
@@ -16,9 +18,12 @@ export class OpenCartDB extends Dexie {
   itemsV1!: Table<any, string>;
   /** What was last seen in Notion, per data source and item. */
   rows!: Table<Row, [string, string]>;
-  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. Two more kinds stand here, under names no
+  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. used: OpenCart deleted it, not a person: the
+   *  line as it comes back if someone else has marked it as bought, see sendDeletes in sync.ts. Two more kinds stand here, under names no
    *  Notion database has: with "arrival" what a move brought here, see move.ts, and with "undo" what was deleted here, as it was. */
-  deleted!: Table<{ ds: string; id: string; sent?: true; arrival?: Arrival; undo?: { was: Item; by: string; at: number; /** Undo has put it back. */ back?: true; /** Someone else had deleted it in Notion before: it stays deleted. */ theirs?: true } }, [string, string]>;
+  deleted!: Table<{ ds: string; id: string; sent?: true; used?: Item; arrival?: Arrival; undo?: { was: Item; by: string; at: number; /** Undo has put it back. */ back?: true; /** Someone else had deleted it in Notion before: it stays deleted. */ theirs?: true; /** By purchase, how it was sorted onto this line. It is to sort again since. */ sorted?: Record<string, Pick<Purchase, 'decidedAt' | 'done'>> } }, [string, string]>;
+  /** What was bought by a shop's page of orders, and what the person made of it. Not items: in no count, total or export, and never sent to Notion. */
+  purchases!: Table<Purchase, string>;
   constructor(name: string) {
     super(name);
     this.list = name.startsWith('opencart-') ? (name.slice('opencart-'.length) as ListId) : MAIN;
@@ -30,6 +35,7 @@ export class OpenCartDB extends Dexie {
       await tx.table('items').bulkPut(rows.map(fromV1));
     });
     this.version(3).stores({ rows: '[ds+id], ds', deleted: '[ds+id], ds' });
+    this.version(4).stores({ purchases: 'id, orderId, productKey, state' });
     // At every opening, also when Dexie opens it again by itself: a page that asked just before the list was removed has made its database again.
     if (this.list !== MAIN) this.on('ready', async () => {
       if (!(await removedLists()).includes(this.list)) return;
@@ -56,6 +62,8 @@ export class OpenCartDB extends Dexie {
 /** Lines saved before their shop got or lost "idPerVariant". Lines are never joined, also when two now share a key.
  *  The key is never sent to Notion, so updatedAt stays and nothing is synced. */
 export async function correctKeys(database: OpenCartDB) {
+  const old = (p: Purchase) => p.productId !== null && p.productKey !== productKey(p.site, p.productId, p.variants);
+  await database.purchases.filter(old).modify((p) => { p.productKey = productKey(p.site, p.productId!, p.variants); });
   const wrong = (it: Item) => it.productKey !== currentKey(it);
   const ids = (await database.items.filter(wrong).toArray()).map((it) => it.id);
   if (!ids.length) return;
@@ -89,21 +97,24 @@ browser.storage.onChanged?.addListener((changes, area) => {
 export const KEEP_MS = 60 * 60_000;
 export const REMOVED = 'removed';
 /** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost.
- *  by: the mark of this delete, for undoDelete. Gives how many there were: another window can have been faster. */
-export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB, by = ''): Promise<number> {
+ *  by: the mark of this delete, for undoDelete. used: for a delete that no person asked for, see "deleted" above. Gives how many there were: another window can have been faster. */
+export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB, by = '', used?: (it: Item) => Item | undefined): Promise<number> {
   return database.transaction('rw', database.items, database.deleted, async () => {
     const at = Date.now(), items = (await database.items.bulkGet(ids)).filter((x): x is Item => !!x), here = items.map((it) => it.id);
     await database.items.bulkDelete(here);
     if (ds) {
       // Asked for before, taken back, and not looked at by the sync yet: "sent" must stay.
       const known = await database.deleted.bulkGet(here.map((id) => [ds, id] as [string, string]));
-      await database.deleted.bulkPut(here.filter((_, i) => !known[i]).map((id) => ({ ds, id })));
+      await database.deleted.bulkPut(items.map((it, i) => { const line = used?.(it); return { ds, id: it.id, ...(known[i]?.sent && { sent: true as const }), ...(line && { used: line }) }; }));
     }
     await database.deleted.where('ds').equals(REMOVED).filter((d) => d.undo!.at < at - KEEP_MS).delete();
     if (by) await database.deleted.bulkPut(items.map((was) => ({ ds: REMOVED, id: was.id, undo: { was, by, at } })));
     return items.length;
   });
 }
+
+/** For "used" in "deleted": the pieces of this line are on another one now. "Bought" went along with them, and so did its orders, which count once. */
+export const usedUp = ({ orders, ...line }: Item): Item | undefined => (line.status === 'bought' ? undefined : line);
 
 /** "Your name": kept on this computer and saved on new lines. '' until it is entered; nothing can be saved before. */
 export const getYourName = async (): Promise<string> => String((await browser.storage.local.get('yourName')).yourName ?? '').trim();
@@ -113,54 +124,46 @@ export async function setYourName(name: string) {
   await browser.storage.local.set({ yourName });
 }
 
-/** add: quantities summed. replace: the new quantity. separate: a line of its own. */
-export type Answer = 'add' | 'replace' | 'separate';
-
-export interface Duplicate {
-  productKey: string;
-  /** The open line that is already on the list. */
-  existing: Item;
-  /** What would be saved; cart rows of the same choice are already summed. */
-  fresh: Item;
-  /** The answers that make sense. "separate" only when the save names no project and the line is in one. */
-  answers: Answer[];
+/** When duplicates is not empty, nothing was written: ask, then save the same items again with the answers. */
+export interface SaveResult {
+  saved: { item: Item; merged: boolean }[];
+  duplicates: Duplicate[];
+  /** In cart already, as many as in this cart: nothing was changed. unused: see Plan. */
+  same: { item: Item; unused: boolean }[];
+  /** All lines that were changed or made, to sync. */
+  ids: string[];
 }
 
-/** When duplicates is not empty, nothing was written: ask, then save the same items again with the answers. */
-export interface SaveResult { saved: { item: Item; merged: boolean }[]; duplicates: Duplicate[] }
-
-const isOpen = (it: Item) => it.status === 'want' || it.status === 'in-cart';
-const latest = (lines: Item[]) => lines.reduce<Item | undefined>((a, b) => (a && a.updatedAt >= b.updatedAt ? a : b), undefined);
-
 /**
- * Save captured items as list lines. An open line of the same product in the same project is never changed without an
- * answer; another project, or only bought/dropped lines, makes a new line. Check and write are one transaction,
- * and look only in this list.
- * answers: one for all duplicates, or one per productKey (a duplicate without an answer is returned again).
+ * Save captured items as list lines. A line that is there is never changed without an answer, and an answer counts only as long as the list and
+ * the page are as they were when it was given: else the question comes back with the new numbers. Bought and Dropped lines are never touched.
+ * What an answer does is in save-plan.ts. Check and write are one transaction, and look only in this list.
+ * answers: one per duplicate, by its key. ds: the connected Notion data source, for a line that goes because its pieces are on another one.
  */
-export function saveItems(items: Item[], answers: Answer | Record<string, Answer>, database: OpenCartDB): Promise<SaveResult> {
-  return database.transaction('rw', database.items, async () => {
-    // Two rows of one cart can be the same choice: one line with their quantities added.
-    const fresh = new Map<string, Item>();
-    for (const it of items) {
-      const same = fresh.get(it.productKey);
-      fresh.set(it.productKey, same ? mergeItem(same, it, it.capturedFrom === 'cart' ? 'add' : 'replace') : it);
+export function saveItems(items: Item[], answers: Answers, database: OpenCartDB, ds?: string | null): Promise<SaveResult> {
+  return database.transaction('rw', database.items, database.deleted, async () => {
+    const rows = sumRows(items), out: SaveResult = { saved: [], duplicates: [], same: [], ids: [] };
+    /** The lines as this save leaves them. */
+    const put = new Map<string, Item>(), gone = new Set<string>();
+    const write = (now: Item, merged: boolean) => { put.set(now.id, now); out.saved.push({ item: now, merged }); };
+    for (const fresh of rows) {
+      const stored = known(fresh) ? await database.items.where('productKey').equals(fresh.productKey).toArray() : [];
+      const others = rows.filter((r) => r.productKey === fresh.productKey).map(projectKey).filter((p) => p !== projectKey(fresh));
+      // Rows of one save with other projects are lines of their own, and each looks only at its own.
+      const lines = stored.filter((l) => !gone.has(l.id)).map((l) => put.get(l.id) ?? l).filter((l) => !others.includes(projectKey(l)));
+      const plan = planSave(fresh, lines);
+      if ('make' in plan) { write(plan.make, false); continue; }
+      if ('same' in plan) { out.same.push({ item: fresh, unused: plan.unused }); continue; }
+      const key = fresh.productKey + ' ' + projectKey(fresh), seen = seenText(fresh, lines), answer = answers[key];
+      const chosen = answer?.seen === seen ? plan.ask.options.find((o) => o.id === answer.option) : undefined;
+      if (!chosen) { out.duplicates.push({ key, productKey: fresh.productKey, fresh, ...plan.ask, seen, again: !!answer }); continue; }
+      const [first, ...more] = chosen.changes;
+      write(first!.now!, chosen.kind !== 'separate');
+      for (const { was, now } of more) if (now) put.set(now.id, now); else gone.add(was!.id);
     }
-    const saved: SaveResult['saved'] = [], duplicates: Duplicate[] = [];
-    for (const [productKey, it] of fresh) {
-      const lines = await database.items.where('productKey').equals(productKey).toArray();
-      const open = lines.filter(isOpen);
-      const here = latest(open.filter((l) => l.project === it.project));
-      const existing = here ?? (it.project === null ? latest(open) : undefined);
-      const allowed: Answer[] = here ? ['add', 'replace'] : ['add', 'replace', 'separate'];
-      const answer = typeof answers === 'string' ? answers : answers[productKey];
-      if (!existing || (answer === 'separate' && allowed.includes(answer))) {
-        saved.push({ item: it, merged: false });
-      } else if (answer && allowed.includes(answer)) saved.push({ item: mergeItem(existing, it, answer as 'add' | 'replace'), merged: true });
-      else duplicates.push({ productKey, existing, fresh: it, answers: allowed });
-    }
-    if (duplicates.length) return { saved: [], duplicates };
-    await database.items.bulkPut(saved.map((s) => s.item));
-    return { saved, duplicates };
+    if (out.duplicates.length) return { saved: [], duplicates: out.duplicates, same: [], ids: [] };
+    await database.items.bulkPut([...put.values()]);
+    if (gone.size) await deleteItems([...gone], ds, database, '', usedUp);
+    return { ...out, ids: [...put.keys()] };
   });
 }

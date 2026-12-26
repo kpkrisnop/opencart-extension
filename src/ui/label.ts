@@ -41,9 +41,9 @@ export function labelOf(it: Item): { note: string; tone: 'low' | 'up' | null } |
   return { note, tone: change && toBuy(it) ? (change.diff < 0 ? 'low' : 'up') : null };
 }
 
-/** The price label of a line or card: the price, how it moved, and an edge for each older price. It is the button that shows the history.
- *  Yellow: labelOf. */
-export function priceLabel(it: Item, bind: (button: HTMLElement) => void): HTMLElement {
+/** The price label of a line or card: the price, how it moved, and an edge for each older price. It is the button that shows the history,
+ *  or without bind only a label. Yellow: labelOf. */
+export function priceLabel(it: Item, bind?: (button: HTMLElement) => void): HTMLElement {
   const stack = span('stack'), points = historyPoints(it), says = labelOf(it);
   if (!says) {
     const none = span('label');
@@ -53,15 +53,16 @@ export function priceLabel(it: Item, bind: (button: HTMLElement) => void): HTMLE
   }
   const change = priceChange(it), prices = pricePoints(it), moved = says.note;
   const note = span('since' + (says.tone === 'up' ? ' up' : ''), moved);
-  const label = document.createElement('button');
-  label.type = 'button';
-  label.className = 'label hist' + (says.tone === 'low' ? ' low' : '');
-  label.dataset.testid = 'history';
+  const label = bind ? document.createElement('button') : span('');
+  label.className = 'label' + (bind ? ' hist' : '') + (says.tone === 'low' ? ' low' : '');
   label.append(price(it.price, it.currency, 10), note);
-  const range = prices.length > 1 ? `, low ${money(Math.min(...prices), it.currency)}, high ${money(Math.max(...prices), it.currency)}` : '';
-  label.setAttribute('aria-label', `${it.price === null ? 'No price' : money(it.price, it.currency)}, ${change ? moved + ' than when saved' : moved}. Price history of ${it.name}: ${points.length} point${points.length === 1 ? '' : 's'}${range}`);
   for (let i = Math.min(2, priceMoves(it)); i > 0; i--) stack.append(span('old o' + i));
   stack.append(label);
+  if (!bind) return stack;
+  label.setAttribute('type', 'button');
+  label.dataset.testid = 'history';
+  const range = prices.length > 1 ? `, low ${money(Math.min(...prices), it.currency)}, high ${money(Math.max(...prices), it.currency)}` : '';
+  label.setAttribute('aria-label', `${it.price === null ? 'No price' : money(it.price, it.currency)}, ${change ? moved + ' than when saved' : moved}. Price history of ${it.name}: ${points.length} point${points.length === 1 ? '' : 's'}${range}`);
   bind(label);
   return stack;
 }

@@ -31,7 +31,8 @@
             "type": "string",
             "enum": [
               "item",
-              "cart"
+              "cart",
+              "orders"
             ]
           },
           "match": {
@@ -67,6 +68,61 @@
           "row": {
             "type": "string"
           },
+          "data": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string"
+              },
+              "take": {
+                "minItems": 1,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prop": {
+                      "type": "string"
+                    },
+                    "read": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "read"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "start",
+              "take"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "leaveOut": {
+                "type": "string"
+              },
+              "done": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "leaveOut",
+              "done"
+            ],
+            "additionalProperties": false
+          },
           "fields": {
             "type": "object",
             "propertyNames": {
@@ -85,7 +141,10 @@
                 "seller",
                 "url",
                 "productId",
-                "description"
+                "description",
+                "orderId",
+                "orderSeen",
+                "orderStatus"
               ]
             },
             "additionalProperties": {
@@ -103,7 +162,8 @@
                       "script-json",
                       "text-regex",
                       "url",
-                      "const"
+                      "const",
+                      "page-data"
                     ]
                   },
                   "sel": {
@@ -161,6 +221,13 @@
                   },
                   "flags": {
                     "type": "string"
+                  },
+                  "keys": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   },
                   "value": {
                     "type": [

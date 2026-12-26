@@ -11,6 +11,7 @@ const PATHS = {
   minus: '<path d="M5 10h10"/>',
   plus: '<path d="M10 5v10M5 10h10"/>',
   close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
+  help: '<circle cx="10" cy="10" r="7.5"/><path d="M7.8 8.1a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.1.9-1.1 1.8M10 14.2h.01"/>',
   chevron: '<path d="M6 8l4 4 4-4"/>',
   // One for each status.
   want: '<circle cx="10" cy="10" r="5.6"/>',

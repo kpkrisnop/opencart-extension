@@ -298,6 +298,7 @@ export function listCard(list: List, gone: (name: string) => void) {
       ...(told.shared ? [`The Notion database${at} stays as it is, and so do the lists of everyone who shares it.${key ? ` The key "${key}" stays under Notion keys.` : ''}`]
         : database ? [`This list is not connected now. What was sent to the Notion database${at} before stays there. What changed here since is in no other place.`]
         : told.items ? ['This list is only on this computer. No other place has these items.'] : []),
+      ...(told.toSort ? [`${many(told.toSort, 'purchase')} still ${told.toSort === 1 ? 'waits' : 'wait'} to be sorted. ${told.toSort === 1 ? 'It is' : 'They are'} only on this computer and ${told.toSort === 1 ? 'goes' : 'go'} too.`] : []),
       ...(told.waiting ? [`${many(told.waiting, 'change')} ${told.waiting === 1 ? 'is' : 'are'} not in Notion yet and would be lost. To send ${told.waiting === 1 ? 'it' : 'them'}, keep the list and click Sync now.`] : []),
     ];
     const save = button('secondary', 'remove-export', 'Export first', async () => {

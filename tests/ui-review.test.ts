@@ -9,6 +9,7 @@ import { toItem } from '../src/lib/merge';
 import { openItems, pageStart, watchTabsForOverlay } from '../src/lib/open-tabs';
 import type { Item } from '../src/lib/schema';
 import { mountApp } from '../src/ui/app';
+import { saveWith } from './answers';
 import { priceChange } from '../src/ui/logic';
 
 const db = dbOf(MAIN);
@@ -59,11 +60,11 @@ describe('list page', () => {
     await start([mk('a', { tags: ['x'] })]);
     q('row-name', row('a')).click();
     q('edit-notes').value = 'note';
-    await saveItems([mk('a', { qty: 5, capturedFrom: 'cart', tags: ['new'] })], 'replace', db); // a cart save while the editor is open
+    await saveWith([mk('a', { qty: 5, capturedFrom: 'cart' })], 'update', db); // a cart save while the editor is open
     await until(() => row('a').textContent!.includes('×5'));
     q('edit-save').click();
     await until(async () => (await db.items.get('a'))!.notes === 'note');
-    expect(await db.items.get('a')).toMatchObject({ qty: 5, tags: ['x', 'new'] });
+    expect(await db.items.get('a')).toMatchObject({ qty: 5, status: 'in-cart', tags: ['x'] });
   });
 
   it('an empty or invalid quantity is refused, not saved as 1', async () => {
@@ -95,7 +96,7 @@ describe('list page', () => {
     q('row-check', row('a')).click();
     q('bulk-tag').value = 'desk';
     q('bulk-add-tag').click();
-    await saveItems([mk('a', { price: 7 })], 'replace', db);
+    await saveWith([mk('a', { price: 7 })], 'replace', db);
     await until(async () => (await db.items.get('a'))!.tags.includes('desk'));
     await tick();
     expect(await db.items.get('a')).toMatchObject({ price: 7, tags: ['desk'] });

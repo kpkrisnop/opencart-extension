@@ -2,9 +2,13 @@ import type { Adapter } from './adapter-schema';
 import { badSelectors, fill, findPage, runPage, waitForSelector } from './engine';
 import { genericExtract } from './generic';
 import { REQUIRED_FIELDS, type Extracted } from './extracted';
+import type { PageDataAsk, PageDataRow } from './page-data';
+
+type Mode = 'item' | 'cart' | 'orders';
 
 export interface ExtractResult {
-  mode: 'item' | 'cart';
+  /** orders: a row whose product is not certain has productId null. Nothing is made up there, see purchases.ts. */
+  mode: Mode;
   site: string;
   pageUrl: string;
   /** "aliexpress.com@3", or "generic" when no adapter matched. */
@@ -15,6 +19,10 @@ export interface ExtractResult {
   missing: string[][];
   /** Readers that stopped with an error on this page, so the next one was used. */
   failed?: { source: string; error: string }[];
+  /** This page has data that only a script in the page's own world can read: give this to readPageData there, then read the page again with the answer. */
+  ask?: PageDataAsk;
+  /** orders: how many orders were left out, because they were cancelled, refunded or not paid. */
+  leftOut?: number;
 }
 
 /** What the popup says when a reader failed, or ''. */
@@ -48,11 +56,11 @@ export function cleanUrl(url: string): string {
   return base + (kept.length ? '?' + kept.join('&') : '') + (/^#[!/]/.test(frag ?? '') ? frag : '');
 }
 
-function finalize(e: Extracted, pageUrl: string, mode: 'item' | 'cart'): Extracted {
+function finalize(e: Extracted, pageUrl: string, mode: Mode): Extracted {
   if (!e.url && mode === 'item') e.url = pageUrl;
-  if (!e.productId && e.url) e.productId = 'u' + hash(cleanUrl(e.url));
+  if (!e.productId && e.url && mode !== 'orders') e.productId = 'u' + hash(cleanUrl(e.url));
   // A cart row without a link: without this every such row would get the same id and overwrite the last one.
-  if (!e.productId && e.name) e.productId = 'n' + hash(e.name);
+  if (!e.productId && e.name && mode !== 'orders') e.productId = 'n' + hash(e.name);
   if (e.image && !e.images.length) e.images = [e.image];
   // Nobody buys 0 or -2: the box is being edited. Unknown, so the popup asks.
   if (e.qty !== null && !(e.qty > 0)) e.qty = null;
@@ -64,6 +72,8 @@ export interface ExtractOptions {
   noWait?: boolean;
   /** Tried when the adapter from the first list fails: the ones that came with the program. */
   fallback?: Adapter[];
+  /** What readPageData gave for the "ask" of this source. Another adapter does not get it. */
+  data?: { source: string; rows: PageDataRow[] };
 }
 
 /** Fallback chain: the site's adapter, when that fails the one from opts.fallback, then the general reader. Item pages are filled in by the general reader. */
@@ -71,7 +81,7 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
   const failed: NonNullable<ExtractResult['failed']> = [];
   const fail = (source: string, e: unknown) => { if (!failed.some((f) => f.source === source)) failed.push({ source, error: String((e as Error)?.message ?? e) }); };
   const general = () => { try { return genericExtract(doc, url); } catch (e) { fail('generic', e); return {}; } };
-  const result = (mode: 'item' | 'cart', items: Extracted[], hit?: NonNullable<ReturnType<typeof findPage>>): ExtractResult => {
+  const result = (mode: Mode, items: Extracted[], hit?: NonNullable<ReturnType<typeof findPage>>, more?: Pick<ExtractResult, 'ask' | 'leftOut'>): ExtractResult => {
     items = items.map((e) => finalize(e, url, mode));
     return {
       mode,
@@ -82,6 +92,7 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
       items,
       missing: items.map((e) => REQUIRED_FIELDS.filter((f) => e[f] === null || e[f] === '')),
       ...(failed.length && { failed }),
+      ...more,
     };
   };
   for (const list of [adapters, opts.fallback ?? []]) {
@@ -94,7 +105,12 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
       if (bad.length) throw new Error('bad selector: ' + bad.join(' | '));
       const wf = page.waitFor;
       if (wf && !opts.noWait) await waitForSelector(doc, typeof wf === 'string' ? wf : wf.sel, typeof wf === 'string' ? undefined : wf.timeout);
-      const rows = runPage(page, doc, url, hit.adapter.site);
+      const rows = runPage(page, doc, url, hit.adapter.site, opts.data?.source === source ? opts.data.rows : undefined);
+      if (page.type === 'orders') {
+        const { leaveOut, done } = page.status!, out = rows.filter((r) => new RegExp(leaveOut, 'i').test(r.orderStatus ?? '')), use = rows.filter((r) => !out.includes(r));
+        return result('orders', use.map((r) => fill({ ...r, orderDone: new RegExp(done, 'i').test(r.orderStatus ?? '') })), hit,
+          { leftOut: new Set(out.map((r) => r.orderId ?? r)).size, ...(page.data && { ask: { row: page.row!, ...page.data } }) });
+      }
       return result(page.type, page.type === 'item' ? rows.map((r) => fill({ ...stripNulls(general()), ...r })) : rows.map(fill), hit);
     } catch (e) { fail(source, e); }
   }

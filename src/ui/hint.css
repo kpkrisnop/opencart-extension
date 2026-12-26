@@ -1,0 +1,2 @@
+/* What a button does, beside it. It takes no clicks, so what it lies over can still be used. */
+.hint { position: fixed; z-index: 60; width: max-content; max-width: min(290px, calc(100vw - 16px)); padding: 7px 10px 8px; border: 1px solid var(--ink); background: var(--steel); color: var(--ink); font-size: 13px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; pointer-events: none; }

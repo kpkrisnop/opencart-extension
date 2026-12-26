@@ -423,12 +423,12 @@ describe('a move', () => {
   it('is undone after its delete reached Notion: the old row comes back, with what someone changed on it', async () => {
     const c = await one(), a = c.m.MAIN, b = (await c.m.addList('B')).id, page = pages('1')[0]!;
     const r = await c.m.moveItems(a, b, ['1']);
-    notion.edit(page.id, { Status: cell.select('bought') });
+    notion.edit(page.id, { Notes: cell.text('theirs') }); // "bought" would keep it: bought-back.test.ts
     await go(c.open());
     expect(page.in_trash).toBe(true);
     await go(c.m.runOrder({ from: a, to: b, ids: [], undo: r.by }));
     await settled(c);
-    expect([(await c.item('1'))!.status, pages('1').map((p) => p.in_trash)]).toEqual(['bought', [false]]);
+    expect([(await c.item('1'))!.notes, pages('1').map((p) => p.in_trash)]).toEqual(['theirs', [false]]);
   });
   it.each([[true, 1], [false, undefined]])('is undone while the list it came from is disconnected (%s) or the other one: no edit is lost, and what comes back is counted', async (source, stay) => {
     const ds2 = notion.addSource({ Name: { title: {} }, ...PROPERTIES }).id;

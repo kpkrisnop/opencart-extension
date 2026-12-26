@@ -8,30 +8,22 @@ import { getList, known, locked, setCurrentList, type List, type ListId } from '
 import { send, type Message } from '../lib/messages';
 import { hasLink } from '../lib/open-tabs';
 import { STATUSES, type Item, type Status } from '../lib/schema';
-import { variantText } from '../lib/variants';
 import { mountSync, removeItems } from './sync';
 import { choiceKey } from '../lib/choices';
-import { chip, followColors } from './chips';
+import { waitingOn, type Purchase } from '../lib/purchases';
+import { followColors } from './chips';
+import { h, swap } from './h';
 import { historyTip } from './history';
 import { icon } from './icons';
-import { priceLabel } from './label';
-import { followLists, goneBox, listQuery, mountSwitcher, wear } from './lists';
+import { itemCard, itemRow, type RowUse } from './item-row';
+import { followLists, goneBox, listQuery, mountSwitcher, TO_SORT, wear } from './lists';
+import { HELP, mountManual } from './manual';
 import { movedText, offerUndo, question, takeBack, transfer } from './move';
 import { picker } from './picker';
+import { mountToSort } from './to-sort';
+import { backText } from './sort-words';
 import { counts, day, emptyFilters, facets, filterExceptStatus, filterItems, money, priceChange, readSort, siteName, SORTS, STATUS_LABEL, toBuy, totals, withTag, writeSort, type Filters, type Sort, type StatusFilter } from './logic';
 
-type Kids = (Node | string | null | undefined | false)[];
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: Kids): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on')) (el as any)[k.toLowerCase()] = v;
-    else if (k === 'value' || k === 'checked' || k === 'indeterminate') (el as any)[k] = v;
-    else el.setAttribute(k, v === true ? '' : String(v));
-  }
-  el.append(...(kids.filter((x) => x !== null && x !== undefined && x !== false) as (Node | string)[]));
-  return el;
-}
 const ago = (iso: string) => {
   const d = (Date.now() - Date.parse(iso)) / 86400000;
   return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)} days ago` : day(iso);
@@ -45,7 +37,9 @@ const VIEW_KEY = 'opencart-view', SORT_KEY = 'opencart-sort';
 export function mountApp(root: HTMLElement, opts: { compact: boolean; list: ListId }) {
   const { list: listId } = opts, db = dbOf(listId);
   followColors(listId);
-  let items: Item[] = [], loaded = false;
+  let items: Item[] = [], purchases: Purchase[] = [], waits: ReturnType<typeof waitingOn> = new Map(), loaded = false;
+  /** The page To sort is open, instead of the list. at: the purchase to go to, once it is there. */
+  let sorting = false, at = '';
   /** This list, as it is called now. */
   let me: List | undefined, several = false;
   const f: Filters = emptyFilters();
@@ -76,14 +70,6 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
       return null;
     }
   }
-  /** Make the children these, without moving a node that is already in place: a field with focus, an open menu and typed text stay as they are. */
-  function swap(box: HTMLElement, ...kids: Node[]) {
-    const active = document.activeElement as HTMLElement | null;
-    const keep = new Set<Node>(kids);
-    for (const c of [...box.childNodes]) if (!keep.has(c)) c.remove();
-    kids.forEach((k, i) => { if (box.childNodes[i] !== k) box.insertBefore(k, box.childNodes[i] ?? null); });
-    if (active && active !== document.activeElement && box.contains(active)) active.focus({ preventScroll: true });
-  }
   // Rows as they are on the page. One that would look the same stays: another person's change must not close a menu or take the focus here.
   const shown = new Map<string, { as: string; el: HTMLElement }>();
   const tip = historyTip((id) => { const el = shown.get(id)?.el, item = items.find((i) => i.id === id); return el && item ? { cell: el.querySelector<HTMLElement>('.hist'), item } : null; });
@@ -102,8 +88,10 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     placeholder: key === 'tag' ? 'All tags' : 'All projects', options: () => facets(items)[key === 'tag' ? 'tags' : 'projects'], onChange: (v) => { f[key] = v[0] ?? ''; render(); } });
   const tagSel = filterPick('tag'), projSel = filterPick('project');
   const tabs = (['all', ...STATUSES] as StatusFilter[]).map((s) => ({ s, n: h('b', {}, '') })).map(({ s, n }) => ({ s, n,
-    el: h('button', { class: 'tab', role: 'radio', 'data-testid': 'count-' + s, onclick: () => { f.status = s; render(); } }, STATUS_LABEL[s] + ' ', n) }));
-  const countsBox = h('div', { class: 'tabs', role: 'radiogroup', 'aria-label': 'Status' }, ...tabs.map((t) => t.el));
+    el: h('button', { class: 'tab', role: 'radio', 'data-testid': 'count-' + s, onclick: () => { f.status = s; if (sorting) { history.pushState(null, '', location.pathname + location.search); route(); } else render(); } }, STATUS_LABEL[s] + ' ', n) }));
+  // It looks like one of them and is none: it opens a page of its own, and a purchase is no line. The side panel is too narrow for that page.
+  const sortCount = h('b', {}, ''), sortTab = h('a', { class: 'tab', href: TO_SORT, target: opts.compact ? '_blank' : null, hidden: true, 'data-testid': 'tab-to-sort' }, 'To sort ', sortCount);
+  const countsBox = h('div', { class: 'tabs' }, h('div', { class: 'radios', role: 'radiogroup', 'aria-label': 'Status' }, ...tabs.map((t) => t.el)), sortTab);
   const finding = h('p', { class: 'finding', 'data-testid': 'finding' });
   const openBtn = h('button', { class: 'btn primary', 'data-testid': 'open-selected', onclick: () => {
     const ids = [...selected];
@@ -113,7 +101,8 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
   } });
   const exportSel = h('select', { class: 'btn', 'aria-label': 'Export', 'data-testid': 'export', onchange: (e: Event) => {
     const t = e.target as HTMLSelectElement;
-    const rows = selected.size ? items.filter((i) => selected.has(i.id)) : filterItems(items, f, sort);
+    // On To sort nobody sees what is ticked and filtered in the list.
+    const rows = sorting ? items : selected.size ? items.filter((i) => selected.has(i.id)) : filterItems(items, f, sort);
     if (t.value === 'csv') downloadText(exportName(several && me?.name, 'csv'), toCSV(rows), 'text/csv;charset=utf-8');
     if (t.value === 'json') downloadText(exportName(several && me?.name, 'json'), toJSON(rows), 'application/json');
     if (t.value) flash(`Exported ${rows.length} item${rows.length === 1 ? '' : 's'}.`);
@@ -129,7 +118,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
       const r = await locked('items', async () => { await known(listId); return importItems(text, db); });
       if (r.changed.length) send({ type: 'sync', list: listId, ids: r.changed }).catch(() => {});
       const bad = r.rejected.slice(0, 5).map((x) => `row ${x.row}${x.name ? ` (${x.name})` : ''}, ${x.why}`).join('; ');
-      tell(`Import: ${r.added} added, ${r.updated} updated, ${r.unchanged} unchanged, ${r.rejected.length} rejected.${bad ? ` Rejected: ${bad}${r.rejected.length > 5 ? '; and more' : ''}.` : ''}`);
+      tell(`Import: ${r.added} added, ${r.updated} updated, ${r.unchanged} unchanged, ${r.rejected.length} rejected.${bad ? ` Rejected: ${bad}${r.rejected.length > 5 ? '; and more' : ''}.` : ''}${r.sorted ? ` ${backText(r.sorted)}` : ''}`);
     } catch (e) { tell('Could not import: ' + ((e as Error).message ?? e)); }
   } });
   const importBtn = h('button', { class: 'btn', 'data-testid': 'import', title: 'Add the items of a JSON export', onclick: () => importFile.click() }, 'Import');
@@ -157,6 +146,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
   const page = (path: string) => browser.runtime.getURL(path as any);
   const toTab = h('a', { href: page('/list.html'), class: 'btn icon', 'aria-label': 'Open the list in a tab', title: 'Open the list in a tab', target: '_blank' }, icon('open'));
   const toSettings = h('a', { href: page('/options.html'), class: 'btn icon', 'aria-label': 'Settings', title: 'Settings', target: '_blank' }, icon('gear'));
+  const manual = mountManual({ tab: opts.compact, first: () => (sorting ? 'to-sort' : 'start') });
   const actions = h('nav', { class: 'actions', 'aria-label': 'OpenCart' },
     opts.compact
       ? toTab
@@ -168,7 +158,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
         browser.runtime.sendMessage({ type: 'show-list', list: listId, window: w.id } satisfies Message).catch(() => {});
         await opened.catch(() => flash('Open the side panel from the Chrome side panel menu.'));
       } }, icon('panel')),
-    importBtn, importFile, exportSel, toSettings);
+    importBtn, importFile, exportSel, manual.button, toSettings);
 
   // ---- which list this is
   const menuSettings = h('a', { href: page('/options.html'), target: '_blank' }, 'Settings');
@@ -176,17 +166,19 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     label: (name) => 'List: ' + name,
     href: (id) => page('/list.html') + listQuery(id),
     foot: [h('a', { href: page('/options.html') + '#add-list', target: '_blank', 'data-testid': 'menu-add-list' }, '+ Add a list'), menuSettings],
-    pick: (to) => { const open = unsaved(); if (open.length) askToLeave(open, to); else leave(to); },
+    pick: (to) => { const open = pending(); if (open.length) askToLeave(open, to); else leave(to); },
   });
   /** The page starts anew with the other list, so nothing of this one can stay behind. */
-  const leave = (to: List) => location.assign(listQuery(to.id));
+  const leave = (to: List) => location.assign(listQuery(to.id) + (sorting ? TO_SORT : ''));
   /** Items with edits that were not saved. One that was deleted meanwhile cannot be saved any more. */
   const unsaved = () => items.filter((it) => drafts.get(it.id)?.dirty());
-  function askToLeave(open: Item[], to: List) {
+  /** And what was chosen on the page To sort. */
+  const pending = () => [...unsaved().map((it) => it.name), ...toSort.open()];
+  function askToLeave(open: string[], to: List) {
     if (document.querySelector('.ask-leave')) return; // the side panel can be told again while it asks
     const box = h('dialog', { class: 'ask-leave', 'aria-labelledby': 'leave-title', 'data-testid': 'unsaved', onclose: () => box.remove() },
       h('h2', { id: 'leave-title' }, 'Your changes are not saved'),
-      h('p', {}, `You changed ${open.length === 1 ? `"${open[0]!.name}"` : `${open.length} items`} on this list. If you switch to "${to.name}" now, these changes are lost.`),
+      h('p', {}, `You changed ${open.length === 1 ? `"${open[0]}"` : `${open.length} items`} on this list. If you switch to "${to.name}" now, these changes are lost.`),
       h('div', { class: 'line' },
         h('button', { class: 'btn primary', autofocus: true, 'data-testid': 'unsaved-stay', onclick: () => box.close() }, 'Stay here'),
         h('button', { class: 'btn secondary', 'data-testid': 'unsaved-leave', onclick: () => leave(to) }, 'Switch without saving')));
@@ -199,7 +191,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     if (open) reply(open); // else no answer: another page may have one
     if (m.type === 'show-list' && opts.compact && m.list !== listId) Promise.all([browser.windows.getCurrent(), getList(m.list)]).then(([w, to]) => {
       if (!to || (m.window !== undefined && w.id !== m.window)) return;
-      const open = unsaved();
+      const open = pending();
       if (open.length) askToLeave(open, to); else leave(to);
     }).catch(() => {});
   });
@@ -258,14 +250,15 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     switcher.show(many);
     mover.set(lists, me);
     mover.show(many);
-    title.textContent = many ? 'Shopping list: ' + me.name : 'Shopping list';
-    if (!opts.compact) document.title = many ? `${me.name} · OpenCart` : 'OpenCart · Shopping list';
+    showTitle();
     const q = many ? listQuery(listId) : '';
     toTab.href = page('/list.html') + q;
+    if (opts.compact) { sortTab.href = toTab.href + TO_SORT; manual.button.setAttribute('href', toTab.href + HELP); }
+    if (opts.compact) shown.clear(); // their links name the list
     toSettings.href = menuSettings.href = page('/options.html') + q;
     if (!first) return;
     // In the address, so that a reload shows this list again, whatever another tab shows.
-    history.replaceState(history.state, '', q);
+    history.replaceState(history.state, '', q + location.hash);
     // A tab that was opened behind another one counts once someone looks at it.
     const seen = () => { if (document.visibilityState !== 'visible') return; document.removeEventListener('visibilitychange', seen); setCurrentList(listId).catch(() => {}); };
     document.addEventListener('visibilitychange', seen);
@@ -273,9 +266,27 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
   }
   const tools = h('div', { class: 'tools' }, h('label', { class: 'search' }, icon('search'), search), h('div', { class: 'filters' }, tagSel.el, projSel.el, siteSel), !opts.compact && viewSwitch, openBtn);
   const title = h('h1', { class: 'vh' }, 'Shopping list');
+  function showTitle() {
+    const name = several && me ? me.name : '', what = sorting ? 'To sort' : 'Shopping list';
+    title.textContent = name ? `${what}: ${name}` : what;
+    if (!opts.compact) document.title = sorting ? `To sort · ${name || 'OpenCart'}` : name ? `${name} · OpenCart` : 'OpenCart · Shopping list';
+  }
+  const toSort = mountToSort({ list: listId, names: () => facets(items), tell: (text, undo) => (undo ? sayWithUndo(text, false, undo) : flash(text)), reload: () => read().then(took) });
+  /** Which page the address names. Also after Back. */
+  function route() {
+    manual.route(sorting ? TO_SORT : '');
+    const m = /^#to-sort(?:\/(.+))?$/.exec(opts.compact ? '' : location.hash), was = sorting;
+    sorting = !!m;
+    at = m?.[1] ?? '';
+    for (const el of [tools, bulk, list]) el.hidden = sorting;
+    toSort.el.hidden = !sorting;
+    if (sorting !== was) { asked.replaceChildren(); scrollTo(0, 0); }
+    showTitle();
+    render();
+  }
   const shell = h('div', { class: 'shell' + (opts.compact ? ' compact' : '') },
     h('header', { class: 'bar' }, h('span', { class: 'brand' }, 'OpenCart'), switcher.el, countsBox, finding, actions),
-    h('main', {}, title, tools, sync.el, bulk, asked, notice, list));
+    h('main', {}, title, tools, sync.el, bulk, asked, notice, list, toSort.el), manual.el);
   root.replaceChildren(shell);
   followLists(showLists);
 
@@ -300,9 +311,17 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     const c = counts(base);
     for (const t of tabs) {
       t.n.textContent = String(c[t.s]);
-      t.el.classList.toggle('on', f.status === t.s);
-      t.el.setAttribute('aria-checked', String(f.status === t.s));
+      t.el.classList.toggle('on', !sorting && f.status === t.s);
+      t.el.setAttribute('aria-checked', String(!sorting && f.status === t.s));
     }
+    // While something waits, or can be undone there.
+    const n = purchases.filter((p) => p.state === 'to-sort').length;
+    sortCount.textContent = String(n);
+    sortTab.hidden = !(n || sorting || (purchases.length && !opts.compact));
+    sortTab.classList.toggle('on', sorting);
+    if (sorting) sortTab.setAttribute('aria-current', 'page'); else sortTab.removeAttribute('aria-current');
+    countsBox.classList.toggle('six', !sortTab.hidden);
+    waits = waitingOn(items, purchases);
 
     const cart = items.filter((i) => i.status === 'in-cart');
     const cheaper = items.filter((i) => toBuy(i) && (priceChange(i)?.diff ?? 0) < 0);
@@ -313,6 +332,11 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
       ...(cheaper.length ? [h('span', {}, `${cheaper.length} cheaper than when you saved`)] : []));
     shell.classList.toggle('bare', !items.length);
 
+    if (sorting) {
+      if (loaded) toSort.draw(items, purchases);
+      if (loaded && at && toSort.go(at)) at = '';
+      return;
+    }
     const rows = filterItems(items, f, sort);
     // Bulk actions only ever touch rows the user can see: drop selections hidden by a filter.
     const visible = new Set(rows.map((r) => r.id));
@@ -393,19 +417,6 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     if (inside && !at.isConnected) (bulk.querySelector<HTMLElement>(`[data-testid="${at.dataset.testid}"]`) ?? bulk.querySelector<HTMLElement>(SAFE))?.focus({ preventScroll: true });
   }
 
-  function picture(it: Item) {
-    const none = () => h('span', { class: 'noimg' }, icon('noimg'));
-    if (!it.images[0]) return none();
-    const img = h('img', { alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src: it.images[0], onerror: () => img.replaceWith(none()) });
-    return img;
-  }
-
-  function statusSelect(it: Item) {
-    return h('span', { class: 'st s-' + it.status }, icon(it.status), h('select', { class: 'status', 'aria-label': 'Status of ' + it.name, 'data-testid': 'row-status',
-      onchange: async (e: Event) => { const v = (e.target as HTMLSelectElement).value as Status; await update([it.id], (x) => ({ ...x, status: v })); } },
-      ...STATUSES.map((s) => h('option', { value: s, selected: s === it.status }, STATUS_LABEL[s]))));
-  }
-
   function editor(it: Item) {
     const open = drafts.get(it.id);
     if (open && (open.dirty() || open.el.contains(document.activeElement))) return open.el;
@@ -441,16 +452,6 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     return el;
   }
 
-  // What a line and a card have in common.
-  const check = (it: Item) => h('input', { type: 'checkbox', checked: selected.has(it.id), 'aria-label': 'Select ' + it.name, 'data-testid': 'row-check', onchange: (e: Event) => { (e.target as HTMLInputElement).checked ? selected.add(it.id) : selected.delete(it.id); render(); } });
-  const nameAndSub = (it: Item) => [
-    h('button', { class: 'name', title: it.name, 'data-testid': 'row-name', 'aria-expanded': String(expanded === it.id), onclick: () => { expanded = expanded === it.id ? null : it.id; render(); } }, it.name),
-    h('div', { class: 'sub' }, [variantText(it.variants), siteName(it.site), it.seller && it.seller !== siteName(it.site) ? it.seller : null,
-      it.originalPrice && it.price !== null && it.originalPrice > it.price ? 'was ' + money(it.originalPrice, it.currency) : null].filter(Boolean).join(' · '))];
-  const chips = (it: Item) => h('div', { class: 'tags' }, it.project ? chip('projects', it.project) : null, ...it.tags.map((t) => chip('tags', t)));
-  const by = (it: Item) => h('span', { class: 'by', title: it.addedBy ? 'added by ' + it.addedBy : null }, ...(it.addedBy ? [h('small', {}, 'added by '), it.addedBy] : []));
-  const qty = (it: Item) => h('span', { class: 'num' }, '×' + it.qty);
-  const label = (it: Item) => priceLabel(it, (cell) => tip.bind(cell, it));
   /** The page opens as with any link, but through the worker, which then shows the card with the saved variant and quantity on it. */
   const openShop = (it: Item) => async (e: MouseEvent) => {
     if (e.altKey || e.button > 1) return; // saving the link, and the menu, stay Chrome's
@@ -460,20 +461,17 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     const r = await send({ type: 'open-items', list: listId, ids: [it.id], how }).catch((error) => ({ error }));
     if (r?.error) browser.tabs.create({ url: it.url, active: how !== 'behind' }).catch((x) => flash('Could not open: ' + x)); // better without the card than not at all
   };
-  const shopLink = (it: Item) => !hasLink(it) ? h('span', {}) : h('a', { class: 'open', href: it.url, target: '_blank', rel: 'noreferrer', 'data-testid': 'row-open', 'aria-label': 'Open ' + it.name + ' in the shop', title: 'Open in the shop', onclick: openShop(it), onauxclick: openShop(it) }, icon('open'));
-  const state = (it: Item) => ' r-' + it.status + (selected.has(it.id) ? ' sel' : '') + (expanded === it.id ? ' editing' : '');
-
-  const line = (it: Item) => h('div', { class: 'row' + state(it), role: 'group', 'aria-label': it.name, 'data-testid': 'row', 'data-id': it.id },
-    check(it), label(it), h('div', { class: 'product' }, h('span', { class: 'pic' }, picture(it)), h('div', { class: 'about' }, ...nameAndSub(it))), chips(it),
-    qty(it), by(it), statusSelect(it), shopLink(it));
-  // The product stands on the shelf, and its price label hangs on the shelf's edge.
-  const card = (it: Item) => h('div', { class: 'card' + state(it), role: 'group', 'aria-label': it.name, 'data-testid': 'row', 'data-id': it.id },
-    h('div', { class: 'pic' }, picture(it), h('label', { class: 'tick' }, check(it))),
-    h('div', { class: 'ledge' }, label(it), qty(it)),
-    h('div', { class: 'about' }, ...nameAndSub(it)),
-    chips(it),
-    it.addedBy ? by(it) : null,
-    h('div', { class: 'foot' }, statusSelect(it), shopLink(it)));
+  /** What can be done with a line here. */
+  const useOf = (it: Item): RowUse => {
+    const w = waits.get(it.id);
+    return {
+      ticked: selected.has(it.id), tick: (on) => { on ? selected.add(it.id) : selected.delete(it.id); render(); },
+      open: expanded === it.id, toggle: () => { expanded = expanded === it.id ? null : it.id; render(); },
+      setStatus: (v) => update([it.id], (x) => ({ ...x, status: v })),
+      history: (label) => tip.bind(label, it), shop: openShop(it),
+      waits: w && { qty: w.qty, href: `${opts.compact ? sortTab.href : TO_SORT}/${w.id}`, newTab: opts.compact },
+    };
+  };
 
   function renderList(rows: Item[]) {
     list.classList.remove('gallery'); // the messages below are not cards
@@ -489,8 +487,8 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     const focus = document.activeElement as HTMLElement | null, at = focus?.closest<HTMLElement>('[data-id]')?.dataset.id;
     list.classList.toggle('gallery', gallery);
     swap(list, ...rows.flatMap((it) => {
-      const as = JSON.stringify([view, it, selected.has(it.id), expanded === it.id]), old = shown.get(it.id);
-      const row = old?.as === as ? old.el : gallery ? card(it) : line(it);
+      const as = JSON.stringify([view, it, selected.has(it.id), expanded === it.id, waits.get(it.id)]), old = shown.get(it.id);
+      const row = old?.as === as ? old.el : (gallery ? itemCard : itemRow)(it, useOf(it));
       shown.set(it.id, { as, el: row });
       return expanded === it.id ? [row, editor(it)] : [row];
     }));
@@ -498,6 +496,10 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     if (at && !focus!.isConnected) shown.get(at)?.el.querySelector<HTMLElement>(`[data-testid="${focus!.dataset.testid}"]`)?.focus({ preventScroll: true });
   }
 
-  liveQuery(() => db.items.toArray()).subscribe({ next: (v) => { items = v; loaded = true; render(); }, error: (e) => flash('Could not read the list: ' + e) });
-  render();
+  /** Both at one moment: a purchase that was just sorted never stands beside the line as it was before. */
+  const read = () => db.transaction('r', db.items, db.purchases, () => Promise.all([db.items.toArray(), db.purchases.toArray()]));
+  const took = ([v, p]: [Item[], Purchase[]]) => { items = v; purchases = p; loaded = true; render(); };
+  liveQuery(read).subscribe({ next: took, error: (e) => flash('Could not read the list: ' + e) });
+  addEventListener('popstate', route);
+  route();
 }

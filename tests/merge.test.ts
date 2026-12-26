@@ -5,6 +5,7 @@ import { emptyExtracted } from '../src/lib/extracted';
 import { mergeItem, productKey, toItem, variantKey } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
 import { parseVariants, variantText } from '../src/lib/variants';
+import { saveWith } from './answers';
 import { itemId as v1ItemId } from './fixtures/v1/merge';
 
 const ex = (o: object) => ({ ...emptyExtracted(), name: 'Speaker', url: 'https://x/item/1.html', productId: '1', price: 100, currency: 'THB', qty: 1, ...o });
@@ -113,20 +114,20 @@ describe('saveItems', () => {
     const other = () => line({ productId: '2' }, { project: 'A' });
     const res = await saveItems([fresh(), other()], {}, d);
     expect(res.saved).toEqual([]);
-    expect(res.duplicates).toMatchObject([{ productKey: 's:1', existing: { id: old.id }, fresh: { qty: 3 }, answers: ['add', 'replace'] }]);
+    expect(res.duplicates).toMatchObject([{ productKey: 's:1', lines: [{ id: old.id }], fresh: { qty: 3 }, options: [{ kind: 'add' }, { kind: 'replace' }], again: false }]);
     expect(await d.items.toArray()).toEqual([old]); // also not the row that was no duplicate, or a repeat would add it twice
 
-    const added = await saveItems([fresh(), other()], { 's:1': 'add' }, d);
+    const added = await saveWith([fresh(), other()], 'add', d);
     expect(added.duplicates).toEqual([]);
     expect(added.saved.map((s) => s.merged)).toEqual([true, false]);
     expect(await d.items.get(old.id)).toMatchObject({ qty: 5, price: 80, tags: ['desk'], notes: 'mine', aliases: ['x'], status: 'want', project: 'A', priceHistory: [{ price: 100 }, { price: 80 }] });
-    await saveItems([fresh()], 'replace', d);
+    await saveWith([fresh()], 'replace', d);
     expect((await d.items.get(old.id))!.qty).toBe(3);
     expect(await d.items.count()).toBe(2);
   });
-  it('"separate" is no answer when the line is in the same project', async () => {
-    const d = await store(line({}, { project: 'A' }));
-    expect((await saveItems([line({}, { project: 'A' })], 'separate', d)).duplicates).toHaveLength(1);
+  it('a new line is no answer when the line is in the same project', async () => {
+    const d = await store(line({}, { project: 'A' })), ask = await saveItems([line({}, { project: 'A' })], {}, d), [q] = ask.duplicates;
+    expect((await saveItems([line({}, { project: 'A' })], { [q!.key]: { option: 'separate', seen: q!.seen } }, d)).duplicates).toHaveLength(1);
     expect(await d.items.count()).toBe(1);
   });
   it('another project, or only bought and dropped lines: a new line', async () => {
@@ -138,13 +139,13 @@ describe('saveItems', () => {
   it('without a project, an open line in some project is a duplicate that may also stay separate', async () => {
     const old = line({ qty: 2 }, { project: 'A' });
     const d = await store(old);
-    expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ existing: { id: old.id }, answers: ['add', 'replace', 'separate'] }]);
-    await saveItems([line()], 'add', d);
+    expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ lines: [{ id: old.id }], options: [{ kind: 'add' }, { kind: 'replace' }, { kind: 'separate' }] }]);
+    await saveWith([line()], 'add', d);
     expect(await d.items.toArray()).toMatchObject([{ id: old.id, qty: 3, project: 'A' }]);
-    await saveItems([line()], 'separate', d);
+    await saveWith([line()], 'separate', d);
     expect(await d.items.count()).toBe(2);
     // Now a line without a project exists: that one is meant, and "separate" makes no sense any more.
-    expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ existing: { project: null }, answers: ['add', 'replace'] }]);
+    expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ lines: [{ project: null }], options: [{ kind: 'add' }, { kind: 'replace' }] }]);
   });
   it('two saves at the same moment cannot both make a line', async () => {
     const d = await store();

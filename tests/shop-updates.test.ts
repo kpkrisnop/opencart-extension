@@ -309,7 +309,7 @@ describe('product keys follow the adapters in use', () => {
     await use(flagged());
     const d = new OpenCartDB(name);
     await d.open();
-    expect((await saveItems([line({ variants: [] })], {}, d)).duplicates).toMatchObject([{ productKey: KEY, existing: { id: it0.id } }]);
+    expect((await saveItems([line({ variants: [] })], {}, d)).duplicates).toMatchObject([{ productKey: KEY, lines: [{ id: it0.id }] }]);
     await use(); // the set follows at the import itself
     const again = line({ productKey: KEY });
     await importItems(JSON.stringify([again]), d);

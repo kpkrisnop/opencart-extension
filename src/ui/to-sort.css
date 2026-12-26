@@ -1,0 +1,91 @@
+/* To sort: on the left what was bought, on the right what it does to the list. */
+.to-sort { padding-bottom: 32px; }
+.to-sort:focus { outline: none; } /* only so that Tab goes on from here */
+.strip { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); align-items: center; gap: 2px 14px; min-height: 44px; padding: 8px var(--pad); border: solid var(--edge); border-width: 1px 0; background: var(--steel); }
+.strip b { margin-right: 8px; font-size: 16px; }
+/* Over the right half of the rows, which begin behind a tick box. */
+.yours { padding-left: 33px; }
+.purchase { display: grid; grid-template-columns: 18px minmax(0, 5fr) minmax(0, 8fr); gap: 0 14px; padding: 16px var(--pad); border-bottom: 1px solid var(--line); background: var(--row); }
+.purchase.sel { background: var(--steel); }
+.purchase:focus-visible { outline-offset: -3px; }
+.tickbox { padding-top: 14px; }
+.tickbox input:disabled { visibility: hidden; }
+.bought { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; align-items: start; padding-right: 14px; }
+.bought .pic { width: 72px; height: 72px; }
+.title { font-size: 15px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.choice { overflow-wrap: anywhere; }
+.bought .worth { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.bought .worth .label { min-width: 76px; padding: 4px 8px; --size: 22px; }
+
+.decide { display: grid; gap: 8px; align-content: start; min-width: 0; padding-left: 20px; border-left: 1px solid var(--line); }
+.said:empty { display: none; }
+.said { color: var(--mute); font-size: 13px; }
+.said.new { padding: 8px 12px; border: 1px solid var(--edge); background: var(--label); color: var(--ink); font-size: 14px; font-weight: 600; }
+.parts { display: grid; gap: 8px; }
+/* Broken: chosen, not confirmed. */
+.part { border: 1px dashed var(--edge); background: var(--label); }
+.what > b { display: block; padding: 10px 12px 0; }
+.under { display: flex; align-items: flex-start; gap: 14px; padding: 9px 12px 11px; }
+.part .count { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.part .count .field { --control: 36px; width: 66px; padding: 0 8px; font-size: 16px; font-weight: 700; }
+/* Under the line as it is on the list (item-row.css) stands what becomes of it. */
+.outcome { flex: 1; display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.does { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+.does b { font-size: 19px; font-weight: 800; line-height: 1.35; }
+.does .cost, .late { font-weight: 600; }
+.part .own { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; padding: 0 12px 12px; --control: 36px; }
+.part .pk-cap { font-size: 13px; font-weight: 600; }
+.x { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: 0 -6px 0 0; padding: 0; border: 0; background: none; color: var(--mute); cursor: pointer; }
+.x:hover { background: var(--ink); color: var(--on-ink); }
+.to-sort .ask { font-weight: 700; }
+.options { display: grid; gap: 8px; }
+.option { display: block; width: 100%; min-width: 0; padding: 0; border: 1px solid var(--edge); background: var(--label); text-align: left; cursor: pointer; }
+.option .outcome { padding: 9px 12px 11px; }
+.option:hover, .option:hover .row { background: var(--steel); }
+.finder { display: grid; gap: 8px; }
+.finder .options { max-height: 480px; overflow-y: auto; }
+.finder .option:focus-visible { outline-offset: -3px; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.acts .btn { --control: 36px; }
+.acts .primary { min-width: 118px; margin-right: 6px; }
+.acts .ghost { padding: 0 10px; font-size: 13px; font-weight: 600; }
+.acts .ghost:hover:not(:disabled) { background: var(--shelf); }
+.acts .ghost:disabled { background: none; }
+.acts .rest { display: flex; margin-left: auto; }
+.acts .rest .ghost { color: var(--mute); }
+/* In reach however long the page is. */
+.together { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding: 10px var(--pad); border-top: 1px solid var(--edge); background: var(--steel); font-weight: 600; }
+.together .btn { min-width: 150px; }
+
+.to-sort .done { border-bottom: 1px solid var(--line); }
+.to-sort .done summary { display: flex; align-items: center; gap: 6px; padding: 12px var(--pad); font-weight: 600; list-style: none; }
+.to-sort .done summary::-webkit-details-marker { display: none; }
+.to-sort .done summary .ic { rotate: -90deg; }
+.to-sort .done[open] summary .ic { rotate: 0deg; }
+.to-sort .done summary:focus-visible { outline-offset: -3px; }
+.was { display: grid; grid-template-columns: 48px minmax(0, 5fr) 44px minmax(0, 4fr) auto; gap: 14px; align-items: center; padding: 8px var(--pad); border-top: 1px solid var(--line); }
+.was .pic { width: 48px; height: 48px; }
+.was .btn { --control: 34px; }
+.told { overflow-wrap: anywhere; }
+
+/* The tab that opens this page, and the word on a line of the list. */
+a.tab { text-decoration: none; }
+/* Six in the width of the side panel. */
+@media (max-width: 380px) { .six .tab { gap: 3px; padding: 0 3px; font-stretch: 62.5%; } .six .tab b { font-size: 16px; } }
+.waits { display: inline-block; margin-top: 2px; font-size: 13px; font-weight: 600; }
+
+@media (max-width: 900px) {
+  .strip { grid-template-columns: minmax(0, 1fr); }
+  .yours { padding: 0; }
+  .purchase { grid-template-columns: 18px minmax(0, 1fr); gap: 14px; }
+  .decide { grid-column: 1 / -1; padding: 0; border: 0; }
+  .was { grid-template-columns: 48px minmax(0, 1fr) auto auto; }
+  .was .told { grid-column: 2 / -1; grid-row: 2; }
+}
+@media (max-width: 560px) {
+  .part .own { grid-template-columns: minmax(0, 1fr); }
+  .under { flex-wrap: wrap; }
+  .under .outcome { order: 1; flex-basis: 100%; }
+  .under .x { margin-left: auto; }
+  .acts .primary { flex-basis: 100%; margin: 0; }
+}

@@ -45,7 +45,7 @@ describe('equal lines', () => {
   it('are those that look the same: product, shop, variants, prices, currency, status, project, tags, notes, name, store and SKU', () => {
     const a = full('1');
     expect(sameInfo(a, theirs())).toBe(true);
-    const other: Partial<Item>[] = [{ productKey: 'x' }, { variants: [{ name: null, value: 'Blue' }] }, { variants: [] }, { price: 99 }, { price: null }, { currency: 'USD' }, { currency: null }, { status: 'want' }, { status: 'bought' }, { project: null }, { project: 'Q' }, { tags: ['t1'] }, { tags: [] }, { notes: '' }, { notes: 'mine too' }, { name: 'Lamp for the hall' }, { seller: 'Shop B' }, { sku: 'S2' }, { originalPrice: 500 }];
+    const other: Partial<Item>[] = [{ productKey: 'x' }, { variants: [{ name: null, value: 'Blue' }] }, { variants: [] }, { price: 99 }, { price: null }, { currency: 'USD' }, { currency: null }, { status: 'want' }, { status: 'bought' }, { project: null }, { project: 'Q' }, { tags: ['t1'] }, { tags: [] }, { notes: '' }, { notes: 'mine too' }, { name: 'Lamp for the hall' }, { seller: 'Shop B' }, { sku: 'S2' }, { originalPrice: 500 }, { orders: [{ id: 'A', qty: 1 }] }];
     for (const o of other) expect(sameInfo(a, theirs(o)), JSON.stringify(o)).toBe(false);
     expect(sameInfo({ ...a, seller: 'Shop A', sku: null }, theirs({ seller: ' Shop A ', sku: '', name: a.name + ' ', url: 'https://x.test/1?from=mail' }))).toBe(true); // one product has several links
     expect(sameInfo({ ...a, productId: 'unknown' }, theirs({ productId: 'unknown' }))).toBe(false); // two products of the shop can both have no id
@@ -393,19 +393,20 @@ describe('undo with both lists in Notion', () => {
     await settled(x);
     expect([(await A.items()).map((i) => i.qty), (await B.items()).map((i) => [i.status, i.qty])]).toEqual([[4], [['bought', 2]]]); // the quantity from before the move
   });
-  it('offline, a line that only the move had made goes away with what someone changed on it, and the item is back as it was', async () => {
+  it.each(['dropped', 'bought'])('offline, a line that only the move had made goes away with what someone changed on it, but not when it is "bought" (%s); the item is back as it was', async (status) => {
     const x = await two(true), { c, a, b, A, B, dsB } = x;
     await go((await A.save(full('1')))());
     const before = (await A.items()).map(same), r = await go(c.m.runOrder({ from: a, to: b, ids: ['1'] }));
     await go(B.open()); await go(A.open());
     minutes(1);
-    notion.edit(notion.rows(dsB)[0]!.id, { Status: cell.select('bought') });
+    notion.edit(notion.rows(dsB)[0]!.id, { Status: cell.select(status) });
     notion.before = () => new Promise(() => {});
     await go(c.m.runOrder({ from: a, to: b, ids: [], undo: r.moved!.by }));
     notion.before = undefined as any;
     await c.restart();
     await settled(x);
-    expect([(await A.items()).map(same), await B.items(), notion.rows(dsB)]).toEqual([before, [], []]);
+    expect((await A.items()).map(same)).toEqual(before);
+    expect([(await B.items()).map((i) => i.status), notion.rows(dsB).length]).toEqual(status === 'bought' ? [['bought'], 1] : [[], 0]);
   });
   it.each(['the next sync works', 'the next one fails too', 'the worker stops right after Undo', 'the worker stops during Undo'])('a busy Notion refused the delete, and %s: an edit that was not sent yet is still one', async (then) => {
     for (let n = 1, ended = false; !ended; n++) {

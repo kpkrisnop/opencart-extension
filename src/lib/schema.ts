@@ -50,6 +50,9 @@ export const ItemSchema = z.object({
   addedBy: z.string().optional(),
   /** Who captured the current price. Missing: unknown. */
   priceBy: z.string().optional(),
+  /** The shop's orders this line was bought with, and how many each had, so that a page of orders never records one twice. Kept on this computer and in
+   *  JSON backups only: another computer, or a line that comes back from Notion, does not know them. */
+  orders: z.array(z.object({ id: z.string(), qty: z.number() })).optional(),
 });
 export type Item = z.infer<typeof ItemSchema>;
 export type PricePoint = z.infer<typeof PricePointSchema>;

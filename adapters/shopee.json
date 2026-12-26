@@ -1,6 +1,6 @@
 {
   "site": "shopee.co.th",
-  "version": 4,
+  "version": 5,
   "notes": "SPA with obfuscated, rotating class names: selectors lean on structure, aria labels, a11y headings, image alts and the -i.<shopid>.<itemid> link pattern. productId = <shopid>.<itemid>, url = https://shopee.co.th/product/<shopid>/<itemid> on both page types.",
   "pages": [
     {
@@ -274,6 +274,194 @@
                 "re": "select all products in\\s+(.+)$"
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "orders",
+      "match": "^https://shopee\\.co\\.th/user/purchase/?(?:[?#]|$)",
+      "waitFor": {
+        "sel": "section > a[href*=\"/user/purchase/order/\"] section:has(img)",
+        "timeout": 12000
+      },
+      "row": "section > a[href*=\"/user/purchase/order/\"] section:has(img)",
+      "notes": "One link holds every product of an order, each in its own section: that is the row. The link in the header of the card names the order too, but is not in this row. No link names the product, so the id comes from the page data. The price is for one piece: an order of 2 x 40 has the total 80 (seen on 2026-12-25). The tabs of the page are called ที่ต้องชำระ (not paid), ยกเลิก (cancelled) and คืนเงิน/คืนสินค้า (refunded): those orders are left out. orderSeen is the last delivery event. The component that holds the delivery is found by its path, because its property name is not known. Fixture: invented, built like the page of 2026-12-25.",
+      "data": {
+        "start": "img",
+        "take": [
+          {
+            "prop": "item",
+            "read": {
+              "name": "name",
+              "shopId": "shop_id",
+              "itemId": "item_id"
+            }
+          },
+          {
+            "read": {
+              "seen": "shipping.tracking_info.ctime"
+            }
+          }
+        ]
+      },
+      "status": {
+        "leaveOut": "ยกเลิก|คืนเงิน|คืนสินค้า|ที่ต้องชำระ|รอการชำระ|cancel|refund|return|unpaid|to pay",
+        "done": "สำเร็จแล้ว|completed"
+      },
+      "fields": {
+        "name": [
+          {
+            "from": "css",
+            "sel": "img + div > div:first-child span[tabindex]"
+          },
+          {
+            "from": "css",
+            "sel": "img + div > div:first-child"
+          }
+        ],
+        "productId": [
+          {
+            "from": "page-data",
+            "keys": [
+              "shopId",
+              "itemId"
+            ],
+            "transform": [
+              {
+                "re": "^\\d+\\.\\d+$"
+              }
+            ]
+          }
+        ],
+        "url": [
+          {
+            "from": "page-data",
+            "keys": [
+              "shopId",
+              "itemId"
+            ],
+            "join": "/",
+            "transform": [
+              {
+                "re": "^\\d+/\\d+$"
+              },
+              {
+                "re": "^(.+)$",
+                "to": "https://shopee.co.th/product/$1"
+              }
+            ]
+          }
+        ],
+        "image": [
+          {
+            "from": "css",
+            "sel": "img",
+            "attr": "src",
+            "transform": [
+              {
+                "re": "^(.*?)(?:_tn)?$"
+              }
+            ]
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": "div:has(> img) + div",
+            "transform": [
+              {
+                "re": "^.*฿\\s*([\\d,.]+)"
+              }
+            ]
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": "div:has(> img) + div",
+            "transform": [
+              {
+                "re": "^\\s*฿\\s*([\\d,.]+)\\s*฿"
+              }
+            ]
+          }
+        ],
+        "currency": [
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": "img + div > div:nth-child(2) > div:nth-last-child(2)",
+            "transform": [
+              {
+                "re": "^ตัวเลือกสินค้า\\s*:\\s*(.+)$"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": "img + div > div:nth-child(2) > div:nth-last-child(2)"
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": "img + div > div:nth-child(2) > div:last-child",
+            "transform": [
+              {
+                "re": "^[x×]\\s*(\\d+)$",
+                "flags": "i"
+              }
+            ]
+          }
+        ],
+        "seller": [
+          {
+            "from": "css",
+            "closest": "div:has(> section > a[href*=\"/user/purchase/order/\"])",
+            "sel": "h3 + div div[tabindex]:has(+ div > button)"
+          },
+          {
+            "from": "css",
+            "closest": "div:has(> section > a[href*=\"/user/purchase/order/\"])",
+            "sel": "h3 + div div:has(> img) + div[tabindex]"
+          }
+        ],
+        "orderId": [
+          {
+            "from": "css",
+            "closest": "a[href*=\"/user/purchase/order/\"]",
+            "attr": "href",
+            "transform": [
+              {
+                "re": "/order/(\\d+)"
+              }
+            ]
+          }
+        ],
+        "orderSeen": [
+          {
+            "from": "page-data",
+            "keys": [
+              "seen"
+            ],
+            "transform": [
+              {
+                "re": "^[1-9]\\d{9}$"
+              }
+            ]
+          }
+        ],
+        "orderStatus": [
+          {
+            "from": "css",
+            "closest": "div:has(> section > a[href*=\"/user/purchase/order/\"])",
+            "sel": "h3 + div > div:last-child > div[tabindex]"
           }
         ]
       }

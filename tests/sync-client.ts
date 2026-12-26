@@ -30,7 +30,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
     const mine = { get: live('get'), set: live('set'), remove: live('remove') };
     vi.doMock('wxt/browser', () => ({ browser: { storage: { local: mine }, alarms: { create: async (name: string, info: object) => { alarms.set(name, info); } }, runtime: { sendMessage: async (m: object) => outside.page(m) }, action: { setBadgeText: async ({ text }: { text: string }) => { outside.badge = text; }, setBadgeBackgroundColor: async () => {} } } }));
     Dexie.dependencies.indexedDB = disk as any;
-    const [db, sync, notion, choices, names, files, lists, moving, removing, transfers, keys, before] = await Promise.all([import('../src/lib/db'), import('../src/sinks/sync'), import('../src/sinks/notion'), import('../src/lib/choices'), import('../src/lib/names'), import('../src/lib/import'), import('../src/lib/lists'), import('../src/lib/move'), import('../src/sinks/remove'), import('../src/sinks/transfer'), import('../src/sinks/keys'), import('./move-1.7.0')]);
+    const [db, sync, notion, choices, names, files, lists, moving, removing, transfers, keys, buying, before] = await Promise.all([import('../src/lib/db'), import('../src/sinks/sync'), import('../src/sinks/notion'), import('../src/lib/choices'), import('../src/lib/names'), import('../src/lib/import'), import('../src/lib/lists'), import('../src/lib/move'), import('../src/sinks/remove'), import('../src/sinks/transfer'), import('../src/sinks/keys'), import('../src/lib/purchases'), import('./move-1.7.0')]);
     if (without) {
       const { FIELDS, PROPERTIES } = await import('../src/sinks/rows');
       FIELDS.splice(FIELDS.findIndex((f) => f.column === without), 1);
@@ -43,7 +43,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
       used.add(list);
       return {
         db: own,
-        saveItems: (items: Item[], answers: Parameters<typeof db.saveItems>[1] = {}) => db.saveItems(items, answers, own),
+        saveItems: (items: Item[], answers: Parameters<typeof db.saveItems>[1] = {}, ds?: string | null) => db.saveItems(items, answers, own, ds),
         deleteItems: (ids: string[], ds?: string | null, by?: string) => db.deleteItems(ids, ds, own, by),
         importItems: (text: string) => files.importItems(text, own),
         countUnnamed: () => names.countUnnamed(list),
@@ -65,7 +65,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
     };
     await db.dbOf(lists.MAIN).open();
     vi.doUnmock('wxt/browser');
-    return { ...db, ...sync, ...notion, ...choices, ...lists, ...moving, ...removing, ...transfers, ...keys, moveItems170: before.moveItems, alsoOn: files.alsoOn, ...of(lists.MAIN), of, requestOf: sync.requestSync, closeAll: () => used.forEach((list) => db.dbOf(list).close()) };
+    return { ...db, ...sync, ...notion, ...choices, ...lists, ...moving, ...removing, ...transfers, ...keys, ...buying, moveItems170: before.moveItems, alsoOn: files.alsoOn, ...of(lists.MAIN), of, requestOf: sync.requestSync, closeAll: () => used.forEach((list) => db.dbOf(list).close()) };
   };
   /** What an open page answers to the worker, and what is written on the button of OpenCart. */
   const outside = { page: async (_m: object): Promise<unknown> => { throw new Error('Receiving end does not exist.'); }, badge: '' };

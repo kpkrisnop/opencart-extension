@@ -1,21 +1,22 @@
 # OpenCart (Chrome extension)
 
-Save products from any shop into your shopping list: name, price, variants, quantity, store, details and picture. Works on product pages and whole carts. Add tags, projects and notes, and share a list between several computers through your own Notion database. You can keep several separate lists, for example company and private; each is shared only with the people who have its key.
+Save products from any shop into your shopping list: name, price, variants, quantity, store, details and picture. Works on product pages and whole carts. A product page has two buttons: **Save as Want** for something you still have to buy, and **Save as In cart** for something you have put in the shop's cart already. On Shopee's page of orders it records what you bought, and you confirm what that changes on your list. Add tags, projects and notes, and share a list between several computers through your own Notion database. You can keep several separate lists, for example company and private; each is shared only with the people who have its key.
 
 Sort a list by price, name, date or who added the item. Tick items to move or copy them to another list: a line that is the same there in every detail is combined with it, a move adds the quantity, and **Undo** takes it all back. A delete has **Undo** too. In Settings each Notion key has a name and shows which lists use it.
 
-![Demo: OpenCart reads a product page and saves a lamp to the blue list Company. There the items are sorted by price, and the lamp and a speaker are moved to the purple list Private, with Undo in the message. The lamp was on that list already, so its line now has the quantity of both. Its button opens the shop again, with a card that says what was saved](docs/demo.gif)
+![Demo: OpenCart reads a product page, and a click on Save as Want puts a lamp on the blue list Company. There the items are sorted by price, and the lamp and a speaker are moved to the purple list Private, with Undo in the message. The lamp was on that list already, so its line now has the quantity of both. Its button opens the shop again, with a card that says what was saved](docs/demo.gif)
 
-*Illustrated demo of v1.8.0, with a made-up shop.*
+*Illustrated demo of v1.9.0, with a made-up shop.*
 
 Working name. Not related to the OpenCart e-commerce platform (opencart.com).
 
 **Early version.** Sharing through Notion worked in a first trial with a real Notion database, but no team has used it for daily work yet. Start with a new, empty database. OpenCart never buys, checks out or pays.
 
-| Shop | Product page | Cart page |
-|---|---|---|
-| Shopee TH, AliExpress, HomePro, Thaiwatsadu | yes | yes |
-| Any other shop | general reader; check the values | no |
+| Shop | Product page | Cart page | Page of orders |
+|---|---|---|---|
+| Shopee TH | yes | yes | yes |
+| AliExpress, HomePro, Thaiwatsadu | yes | yes | no |
+| Any other shop | general reader; check the values | no | no |
 
 ## Install
 

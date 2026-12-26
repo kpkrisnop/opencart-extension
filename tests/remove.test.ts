@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyExtracted } from '../src/lib/extracted';
 import type { ListId } from '../src/lib/lists';
 import { PROPERTIES } from '../src/sinks/rows';
 import { NotionSim, plain } from './notion-sim';
@@ -44,7 +45,7 @@ describe('removing a list', () => {
     c.stored.set(`moving:${a}>${b}`, {}); c.stored.set(`moving:${b}>${a}`, {});
     expect((await traces(c, b, dsB)).sort()).toEqual(expect.arrayContaining(['imported:' + b, 'lists', 'notion:' + b, 'notionColors:' + b, 'notionLast:' + b, 'notionSync:' + dsB, 'opencart-' + b, 'pendingSync:' + b]));
     const before = [ids(dsA), ids(dsB)], mine = [await A.items(), c.stored.get('notion'), c.stored.get('notionSync:' + dsA), c.stored.get('notionColors')];
-    expect(await c.m.whatGoes(b)).toEqual({ items: 4, waiting: 1, shared: true });
+    expect(await c.m.whatGoes(b)).toEqual({ items: 4, toSort: 0, waiting: 1, shared: true });
     notion.calls.length = 0;
     expect(await remove(c, b)).toBe(true);
     expect(await traces(c, b, dsB)).toEqual([]);
@@ -69,6 +70,19 @@ describe('removing a list', () => {
     expect([(await B.items()).length, (await A.items()).length, ids(dsB).length]).toEqual([3, 1, 3]);
     expect(await remove(c, b)).toBe(true);
     await expect(go(c.m.removeList(b, told))).rejects.toThrow('no longer on this computer');
+  });
+  it('counts the purchases still to sort, and takes all of them', async () => {
+    const { c, a, b, dsB } = await two(), row = (orderId: string) => ({ ...emptyExtracted(), name: 'Lamp', productId: '1', qty: 1, orderId });
+    const record = (list: ListId, ...orders: string[]) => go(c.m.recordPurchases(list, { site: 's.test', rows: orders.map(row), ticked: orders.map((_, i) => i), adapterVersion: 'x', recordedBy: 'Som' }));
+    await record(a, 'M'); await record(b, 'A', 'B');
+    await c.m.ignorePurchase(b, (await c.db(b).purchases.toArray())[0]!.id);
+    const told = await c.m.whatGoes(b);
+    expect(told).toEqual({ items: 3, toSort: 1, waiting: 0, shared: true });
+    await record(b, 'C');
+    expect(await go(c.m.removeList(b, told))).toBe(false);
+    expect(await remove(c, b)).toBe(true);
+    expect([await traces(c, b, dsB), await c.db(a).purchases.count(), (await c.m.recordedRows(['A', 'M'].map(row), 's.test')).map((x) => x?.list)]).toEqual([[], 1, [undefined, a]]);
+    await expect(record(b, 'D')).rejects.toThrow('no longer on this computer');
   });
   it('nothing makes it again: a sync, a save, a key, a database, an import, a move, or a page that opens its database', async () => {
     const { c, a, b, A, dsB } = await two(), own = c.m.of(b);
@@ -122,7 +136,7 @@ describe('removing a list', () => {
     }
   });
   it('with a pass under way, between its requests: it writes nothing after the end', async () => {
-    const told = { items: 3, waiting: 9, shared: true };
+    const told = { items: 3, toSort: 0, waiting: 9, shared: true };
     for (let wait = 0; wait < 90; wait++) {
       const { c, b, B, dsB } = await two();
       await B.edit('b1', { notes: 'x' });

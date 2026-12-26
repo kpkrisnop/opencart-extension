@@ -1,9 +1,10 @@
 import { loadAdapters } from './adapters';
 import { dbOf, type OpenCartDB } from './db';
 import { getLists, type ListId } from './lists';
-import { idIsKey, productKey } from './merge';
+import { idIsKey, joinOrders, productKey } from './merge';
 import { fromV1 } from './migrate';
 import { noteImported } from './names';
+import { broughtBy, sortedByImport, type Brought } from './purchases';
 import { ItemSchema, type Item } from './schema';
 
 export interface ImportReport {
@@ -14,6 +15,8 @@ export interface ImportReport {
   rejected: { row: number; name: string; why: string }[];
   /** Ids of the added and updated items, to sync. */
   changed: string[];
+  /** So many purchases waited to be sorted, and are sorted now: their Bought line came back. */
+  sorted?: number;
 }
 
 function read(row: any): Item | string {
@@ -52,7 +55,8 @@ export async function alsoOn(text: string, list: ListId): Promise<{ count: numbe
   return out;
 }
 
-/** Add the items of a JSON export (V1 or V2) to this list. For an id that is already there the newer updatedAt wins, but "bought" on either side stays: losing it means buying twice. Bad rows are skipped and reported. */
+/** Add the items of a JSON export (V1 or V2) to this list. For an id that is already there the newer updatedAt wins, but "bought" on either side stays: losing it means buying twice. So do
+ *  the orders of both, which only this computer and its backups know. A purchase that waits with such an order is sorted then, on whatever list it waits. Bad rows are skipped and reported. */
 export async function importItems(text: string, database: OpenCartDB): Promise<ImportReport> {
   let rows: unknown;
   try { rows = JSON.parse(text); } catch { throw new Error('This is not a JSON file.'); }
@@ -66,16 +70,28 @@ export async function importItems(text: string, database: OpenCartDB): Promise<I
     else good.push(it);
   });
   await noteImported(good.filter((it) => !it.addedBy).map((it) => it.id), database.list); // first: a line must not be here without the note
-  await database.transaction('rw', database.items, async () => {
+  const brought: Brought = [];
+  const settle = async (db: OpenCartDB) => {
+    if (!brought.length) return;
+    const sorted = sortedByImport(await db.purchases.where('orderId').anyOf(brought.map((b) => b.id)).toArray(), brought);
+    await db.purchases.bulkPut(sorted);
+    if (sorted.length) out.sorted = (out.sorted ?? 0) + sorted.length;
+  };
+  await database.transaction('rw', database.items, database.purchases, async () => {
     for (const it of good) {
       const old = await database.items.get(it.id);
       const newer = !old || Date.parse(it.updatedAt) > Date.parse(old.updatedAt), bought = [it.status, old?.status].includes('bought');
-      if (!newer && (!bought || old.status === 'bought')) { out.unchanged++; continue; }
-      await database.items.put(!newer ? { ...old, status: 'bought', updatedAt: new Date().toISOString() } : bought ? { ...it, status: 'bought' } : it);
+      const orders = joinOrders(old?.orders, it.orders), buy = bought && old?.status !== 'bought';
+      if (!newer && !buy && (orders.orders?.length ?? 0) === (old.orders?.length ?? 0)) { out.unchanged++; continue; }
+      const now: Item = { ...(newer ? it : old), ...orders, ...(bought && { status: 'bought' as const }), ...(!newer && buy && { updatedAt: new Date().toISOString() }) };
+      await database.items.put(now);
+      brought.push(...broughtBy(now, old));
       out[old ? 'updated' : 'added']++;
       out.changed.push(it.id);
     }
+    await settle(database);
   });
+  for (const { id } of await getLists()) if (id !== database.list) await settle(dbOf(id));
   out.changed = [...new Set(out.changed)];
   return out;
 }

@@ -1,5 +1,6 @@
 import Dexie from 'dexie';
 import { closeList, dbOf } from '../lib/db';
+import { countToSort } from '../lib/purchases';
 import { forgetList, getLists, known, localName, locked, MAIN, removedLists, type ListId } from '../lib/lists';
 import { configKey, getConfig } from './notion';
 import { mark } from './transfer';
@@ -8,10 +9,10 @@ import { CREATING, endSync, STATE, waiting, type SyncState } from './sync';
 // "Remove from this computer". Only here: nothing is sent to Notion, so its database and everyone else who shares it keep everything.
 
 /** What a person was told before saying yes. */
-export interface Goes { items: number; /** Changes that are not in Notion yet. */ waiting: number; /** Connected to a Notion database. */ shared: boolean }
+export interface Goes { items: number; /** Purchases nobody has sorted yet. They are only on this computer. */ toSort: number; /** Changes that are not in Notion yet. */ waiting: number; /** Connected to a Notion database. */ shared: boolean }
 export async function whatGoes(list: ListId): Promise<Goes> {
   const c = await getConfig(await known(list)), ds = c?.token ? c.dataSourceId : undefined;
-  return { items: await dbOf(list).items.count(), waiting: ds ? (await waiting(list, ds)).length : 0, shared: !!ds };
+  return { items: await dbOf(list).items.count(), toSort: await countToSort(dbOf(list)), waiting: ds ? (await waiting(list, ds)).length : 0, shared: !!ds };
 }
 
 /** Runs in the worker, where the passes are. False: more would go than was said, and nothing was done. */
@@ -20,7 +21,7 @@ export async function removeList(list: ListId, told: Goes): Promise<boolean> {
   const ok = await locked('items', () => locked('connect', async () => {
     if (list === MAIN) throw new Error('The first list cannot be removed.');
     const now = await whatGoes(list);
-    if (now.items > told.items || now.waiting > told.waiting || now.shared !== told.shared) return false;
+    if (now.items > told.items || now.toSort > told.toSort || now.waiting > told.waiting || now.shared !== told.shared) return false;
     await forgetList(list);
     return true;
   }));

@@ -8,6 +8,7 @@ import { toJSON } from '../src/lib/export';
 import { importItems } from '../src/lib/import';
 import { toItem } from '../src/lib/merge';
 import type { SyncState } from '../src/sinks/sync';
+import { saveWith } from './answers';
 import { mountApp } from '../src/ui/app';
 import { problems } from '../src/ui/sync';
 
@@ -20,11 +21,11 @@ beforeEach(async () => { fakeBrowser.reset(); await db.items.clear(); await db.d
 
 it('a line keeps the name of who saved it first, and a line without a name stays without', async () => {
   await saveItems([made('Som')], {}, db);
-  await saveItems([made('Dad')], 'add', db);
+  await saveWith([made('Dad')], 'add', db);
   expect(await db.items.toArray()).toMatchObject([{ addedBy: 'Som', qty: 2 }]);
   await db.items.clear();
   await saveItems([made('')], {}, db);
-  await saveItems([made('Dad')], 'add', db);
+  await saveWith([made('Dad')], 'add', db);
   const [it] = await db.items.toArray();
   expect(it).not.toHaveProperty('addedBy');
   await db.items.clear();

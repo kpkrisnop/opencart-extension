@@ -7,7 +7,7 @@ import { extractPage } from '../src/lib/extract';
 import type { Extracted } from '../src/lib/extracted';
 
 /** Fields compared against expected.json. */
-export const COMPARED = ['name', 'price', 'currency', 'originalPrice', 'image', 'variants', 'specs', 'qty', 'seller', 'url', 'productId'] as const;
+export const COMPARED = ['name', 'price', 'currency', 'originalPrice', 'image', 'variants', 'specs', 'qty', 'seller', 'url', 'productId', 'orderId', 'orderSeen', 'orderStatus', 'orderDone'] as const;
 type Expected = Record<string, { value: unknown; required: boolean }>;
 
 export interface FixtureResult { fixture: string; ok: boolean; problems: string[]; notes: string[] }
@@ -70,12 +70,14 @@ export async function testFixture(root: string, site: string, name: string, adap
   const meta = JSON.parse(readFileSync(join(dir, name + '.meta.json'), 'utf8'));
   const expected = JSON.parse(readFileSync(join(dir, name + '.expected.json'), 'utf8'));
   const doc = docFor(readFileSync(join(dir, name + '.html'), 'utf8'), meta.url);
-  const r = await extractPage(doc, meta.url, [adapter], { noWait: true });
+  // What readPageData would give: an array with one entry for each row.
+  const data = join(dir, name + '.data.json'), rows = existsSync(data) ? JSON.parse(readFileSync(data, 'utf8')) : undefined;
+  const r = await extractPage(doc, meta.url, [adapter], { noWait: true, ...(rows && { data: { source: `${adapter.site}@${adapter.version}`, rows } }) });
   const res: FixtureResult = { fixture: `${site}/${name}`, ok: true, problems: [], notes: [] };
   for (const f of r.failed ?? []) res.problems.push(`${f.source} stopped with an error: ${f.error}`);
   if (r.source === 'generic' && !r.failed) res.problems.push(`no page in the adapter matches ${meta.url}`);
   const exps: Expected[] = Array.isArray(expected) ? expected : [expected];
-  if (Array.isArray(expected) && r.mode !== 'cart') res.problems.push(`expected a cart page, adapter matched a ${r.mode} page`);
+  if (Array.isArray(expected) && r.mode === 'item') res.problems.push(`expected a cart or orders page, adapter matched a ${r.mode} page`);
   if (r.items.length !== exps.length) res.problems.push(`rows: expected ${exps.length}, got ${r.items.length}`);
   exps.forEach((exp, i) => {
     const got = r.items[i];

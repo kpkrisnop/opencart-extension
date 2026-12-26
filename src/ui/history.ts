@@ -67,7 +67,7 @@ export function historyTip(find: (id: string) => { cell: HTMLElement | null; ite
   const onScroll = (e: Event) => { if (e.target !== el) place(); };
   const onKey = (e: KeyboardEvent) => {
     if (!on) return;
-    if (e.key === 'Escape') { dismissed = on.id; hide(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); dismissed = on.id; hide(); return; } // the manual beside the list stays open
     // A long history scrolls from its cell, as the box itself takes no focus.
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement === on.cell && el.scrollHeight > el.clientHeight) {
       e.preventDefault();

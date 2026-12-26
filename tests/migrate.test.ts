@@ -57,6 +57,6 @@ describe('V1 database opened by V2', () => {
     await v1Database(at);
     const d = await open(at);
     const again = toItem({ ...emptyExtracted(), name: 'Item named', productId: 'named', variants: [{ name: 'Color', value: 'Red' }, { name: 'Size', value: '42 EU' }], qty: 1 }, { site: 's.test', capturedFrom: 'item', adapterVersion: null });
-    expect((await saveItems([again], {}, d)).duplicates).toMatchObject([{ existing: { productId: 'named', qty: 3 } }]);
+    expect((await saveItems([again], {}, d)).duplicates).toMatchObject([{ lines: [{ productId: 'named', qty: 3 }] }]);
   });
 });

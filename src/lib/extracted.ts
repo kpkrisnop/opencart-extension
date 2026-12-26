@@ -18,6 +18,14 @@ export interface Extracted {
   url: string | null;
   productId: string | null;
   description: string | null;
+  /** Only on a page of orders: the shop's order number. */
+  orderId?: string;
+  /** The order was placed at this time or before it: a delivery event, for example. */
+  orderSeen?: string;
+  /** What the page says about the order. */
+  orderStatus?: string;
+  /** The order has arrived, by its status. */
+  orderDone?: boolean;
 }
 
 export const emptyExtracted = (): Extracted => ({

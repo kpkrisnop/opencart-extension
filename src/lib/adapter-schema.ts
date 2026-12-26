@@ -3,9 +3,10 @@ import { z } from 'zod';
 /** Fields an adapter (or the generic extractor) can fill. */
 export const FIELD_NAMES = [
   'name', 'price', 'currency', 'originalPrice', 'image', 'images', 'variants', 'specs', 'sku',
-  'qty', 'seller', 'url', 'productId', 'description',
+  'qty', 'seller', 'url', 'productId', 'description', 'orderId', 'orderSeen', 'orderStatus',
 ] as const;
 export type FieldName = (typeof FIELD_NAMES)[number];
+const ORDER_FIELDS: FieldName[] = ['orderId', 'orderSeen', 'orderStatus'];
 
 /** A transform is a named step ("price", "trim", ...) or a regex step: {re, to?, flags?}.
  *  Regex without "to" returns group 1 (or the whole match); with "to" returns "to" with $1..$n filled in. */
@@ -18,7 +19,7 @@ export const TransformSchema = z.union([
 
 export const SourceSchema = z
   .object({
-    from: z.enum(['css', 'jsonld', 'meta', 'script-json', 'text-regex', 'url', 'const']),
+    from: z.enum(['css', 'jsonld', 'meta', 'script-json', 'text-regex', 'url', 'const', 'page-data']),
     /** css / text-regex / script-json: CSS selector (relative to the row in cart mode). Omit in css to use the row itself. */
     sel: z.string().optional(),
     /** css: attribute to read instead of text. href/src are resolved to absolute URLs. */
@@ -43,6 +44,8 @@ export const SourceSchema = z
     pattern: z.string().optional(),
     group: z.number().int().min(0).optional(),
     flags: z.string().optional(),
+    /** page-data: names from the page's "data". Several are joined with "join" (default "."). When one is missing, the source gives nothing. */
+    keys: z.array(z.string()).min(1).optional(),
     /** const: literal value. */
     value: z.union([z.string(), z.number()]).optional(),
     transform: z.array(TransformSchema).optional(),
@@ -54,6 +57,7 @@ export const SourceSchema = z
     if (s.from === 'meta') need('name');
     if (s.from === 'text-regex') need('pattern');
     if (s.from === 'const') need('value');
+    if (s.from === 'page-data') need('keys');
     if (s.from === 'script-json') {
       need('path');
       if (!s.sel && !s.pattern) ctx.addIssue({ code: 'custom', message: 'script-json needs "sel" or "pattern"' });
@@ -65,28 +69,59 @@ export const SourceSchema = z
 
 export const WaitForSchema = z.union([z.string(), z.object({ sel: z.string(), timeout: z.number().int().positive().optional() }).strict()]);
 
+/** What to read from the memory of a page made with React, see page-data.ts. Only the named values are read. */
+export const PageDataSchema = z
+  .object({
+    /** The element in a row where the climb starts. */
+    start: z.string(),
+    /** Each is taken from the nearest component above it in which every path gives a text or a number. */
+    take: z.array(z.object({
+      /** The property of the component that holds the paths. Without it: the component's properties, or any one of them. */
+      prop: z.string().optional(),
+      /** Our name -> dot path. */
+      read: z.record(z.string(), z.string()),
+    }).strict()).min(1).max(5),
+  })
+  .strict();
+
 export const PageSchema = z
   .object({
-    type: z.enum(['item', 'cart']),
+    type: z.enum(['item', 'cart', 'orders']),
     /** Regex tested against the full page URL, only on pages of the adapter's own site. */
     match: z.string(),
     /** false = written without a real fixture; treat results with suspicion. */
     verified: z.boolean().optional(),
     /** Wait until this selector exists before extracting (SPAs). Default timeout 8000 ms. */
     waitFor: WaitForSchema.optional(),
-    /** cart: selector for one row (one product line). */
+    /** cart, orders: selector for one row (one product line). */
     row: z.string().optional(),
+    data: PageDataSchema.optional(),
+    /** orders: regular expressions for orderStatus. leaveOut: cancelled, refunded and unpaid orders, whose rows are dropped. done: the order has arrived. */
+    status: z.object({ leaveOut: z.string(), done: z.string() }).strict().optional(),
     fields: z.partialRecord(z.enum(FIELD_NAMES), z.array(SourceSchema).min(1)),
     notes: z.string().optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
-    try { new RegExp(p.match); } catch (e) { ctx.addIssue({ code: 'custom', message: `bad match regex: ${e}` }); }
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
+    for (const [k, re] of Object.entries({ match: p.match, ...p.status })) try { new RegExp(re); } catch (e) { issue(`bad ${k} regex: ${e}`); }
     for (const [f, sources] of Object.entries(p.fields))
       if (f !== 'variants' && f !== 'specs' && sources?.some((s) => s.pair)) ctx.addIssue({ code: 'custom', message: `"pair" works only in variants and specs, not in "${f}"` });
     for (const [f, sources] of Object.entries(p.fields))
-      if (sources?.some((s) => s.perQty) && (p.type !== 'cart' || (f !== 'price' && f !== 'originalPrice') || !p.fields.qty)) ctx.addIssue({ code: 'custom', message: `"perQty" works only in price and originalPrice of a cart page that also reads qty, not in "${f}"` });
-    if (p.type === 'cart' && !p.row) ctx.addIssue({ code: 'custom', message: 'cart page needs "row"' });
+      if (sources?.some((s) => s.perQty) && (p.type === 'item' || (f !== 'price' && f !== 'originalPrice') || !p.fields.qty)) ctx.addIssue({ code: 'custom', message: `"perQty" works only in price and originalPrice of a cart or orders page that also reads qty, not in "${f}"` });
+    if (p.type !== 'item' && !p.row) issue(`${p.type} page needs "row"`);
+    const names = new Set(p.data?.take.flatMap((t) => Object.keys(t.read)));
+    for (const [f, sources] of Object.entries(p.fields))
+      for (const k of sources?.flatMap((s) => (s.from === 'page-data' ? (s.keys ?? []) : [])) ?? []) if (!names.has(k)) issue(`"${f}" reads "${k}", which "data" does not take`);
+    if (p.type !== 'orders') {
+      if (p.data || p.status) issue('"data" and "status" work only on an orders page');
+      for (const f of ORDER_FIELDS) if (p.fields[f]) issue(`"${f}" works only on an orders page`);
+      return;
+    }
+    // Without these an order would be recorded twice, or a cancelled one taken as bought.
+    for (const f of ['name', 'qty', 'orderId', 'orderStatus'] as const) if (!p.fields[f]) issue(`orders page needs the field "${f}"`);
+    if (!p.status) issue('orders page needs "status"');
+    if (p.data && !names.has('name')) issue('"data" needs "name", to see that it belongs to the row');
   });
 
 /** The shop's domain in small letters. The adapter works there and on its subdomains, so a shared ending such as "co.th" is refused: it would be every shop. */
@@ -109,6 +144,7 @@ export const AdapterSchema = z
 export type Transform = z.infer<typeof TransformSchema>;
 export type Source = z.infer<typeof SourceSchema>;
 export type Page = z.infer<typeof PageSchema>;
+export type PageData = z.infer<typeof PageDataSchema>;
 export type Adapter = z.infer<typeof AdapterSchema>;
 
 export function parseAdapter(json: unknown): Adapter {

@@ -207,16 +207,20 @@ export function redactText(html: string): string {
     .replace(/(?<![\d.])(?:\(?\+?66\)?[\s-]?(?:\(0\))?|0)[689](?:[\s-]?\d){8}(?!\d)/g, 'REDACTED');
 }
 
-/** The files of one report: the page, a stub of expected values to correct by hand, and where it came from. */
+/** The files of one report: the page, a stub of expected values to correct by hand, and where it came from. On a page of orders the id and link
+ *  can come from the page's memory, which is never reported: only which rows had none. The order numbers are replaced by 1, 2, 3, as long as they were. */
 export function reportFiles(r: ExtractResult, html: string, at: string) {
+  const orders = r.mode === 'orders', noId = r.items.flatMap((e, i) => (e.productId ? [] : [i + 1]));
   const stub = (e: Extracted) => Object.fromEntries(
-    (['name', 'price', 'currency', 'originalPrice', 'image', 'variants', 'specs', 'qty', 'seller', 'url', 'productId'] as const)
+    (['name', 'price', 'currency', 'originalPrice', 'image', 'variants', 'specs', 'qty', 'seller', ...(orders ? [] : ['url', 'productId'] as const)] as const)
       .map((k) => [k, { value: e[k], required: ['name', 'price', 'currency', 'qty', 'url', 'productId'].includes(k) }]),
   );
+  const numbers = !orders ? [] : [...new Set([...r.items.map((e) => e.orderId ?? ''), ...[...html.matchAll(/\/order\/([\w-]+)/gi)].map((m) => m[1]!)])].filter((id) => id.length >= 6);
+  html = numbers.reduce((text, id, i) => text.replaceAll(id, String(i + 1).padStart(id.length, '0')), html);
   const json = (o: unknown) => redactText(JSON.stringify(o, null, 2));
   return [
     { name: `${r.mode}.html`, text: html, type: 'text/html' },
-    { name: `${r.mode}.expected.json`, text: json(r.mode === 'cart' ? r.items.map(stub) : stub(r.items[0]!)), type: 'application/json' },
-    { name: `${r.mode}.meta.json`, text: json({ url: r.pageUrl, capturedAt: at, source: r.source, failed: r.failed, note: 'Fix the values in expected.json by hand, then move these files to fixtures/<site>/' }), type: 'application/json' },
+    { name: `${r.mode}.expected.json`, text: json(r.mode === 'item' ? stub(r.items[0]!) : r.items.map(stub)), type: 'application/json' },
+    { name: `${r.mode}.meta.json`, text: json({ url: r.pageUrl, capturedAt: at, source: r.source, failed: r.failed, ...(orders && { rowsWithoutProduct: noId }), note: 'Fix the values in expected.json by hand, then move these files to fixtures/<site>/' }), type: 'application/json' },
   ];
 }

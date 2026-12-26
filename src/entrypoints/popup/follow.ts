@@ -10,7 +10,7 @@ const path = (url: string) => url.replace(/[?#].*$/s, '');
  *  can leave an old id on the page, so neither decides alone. */
 export function sameProduct(a: ExtractResult, b: ExtractResult): boolean {
   if (a.mode !== b.mode || a.site !== b.site) return false;
-  if (a.mode === 'cart') return true;
+  if (a.mode !== 'item') return true;
   const x = a.items[0]!, y = b.items[0]!;
   const samePath = path(a.pageUrl) === path(b.pageUrl), sameName = x.name === y.name;
   return (samePath && sameName) || (x.productId === y.productId && (samePath || sameName));

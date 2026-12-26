@@ -58,7 +58,7 @@ function create(name: string, domain: string) {
 }
 
 const REQUIRED = ['name', 'price', 'currency', 'qty', 'url', 'productId'];
-const stub = (e: Extracted) => Object.fromEntries(COMPARED.map((k) => [k, { value: e[k], required: REQUIRED.includes(k) || (k === 'variants' && !!e.variants.length) }]));
+const stub = (e: Extracted) => Object.fromEntries(COMPARED.filter((k) => k in e).map((k) => [k, { value: e[k], required: REQUIRED.includes(k) || (k === 'variants' && !!e.variants.length) }]));
 
 async function snapshot(name: string, url: string, fixture: string) {
   const base = join('fixtures', name, fixture);
@@ -72,7 +72,7 @@ async function snapshot(name: string, url: string, fixture: string) {
   mkdirSync(join('fixtures', name), { recursive: true });
   writeFileSync(base + '.html', html);
   writeFileSync(base + '.meta.json', JSON.stringify({ url: live.finalUrl, capturedAt: new Date().toISOString() }, null, 2) + '\n');
-  writeFileSync(base + '.expected.json', JSON.stringify(r.mode === 'cart' ? r.items.map(stub) : stub(r.items[0]!), null, 2) + '\n');
+  writeFileSync(base + '.expected.json', JSON.stringify(r.mode === 'item' ? stub(r.items[0]!) : r.items.map(stub), null, 2) + '\n');
   console.log(`wrote ${base}.{html,meta.json,expected.json} (extracted by ${r.source})`);
   console.log('NEXT: expected.json holds what the extractor SAW, not the truth. Correct every value by hand against the page.');
   try { execFileSync('bash', ['scripts/privacy-grep.sh'], { stdio: 'inherit' }); } catch { process.exit(1); }

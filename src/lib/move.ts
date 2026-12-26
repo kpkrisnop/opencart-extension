@@ -1,7 +1,7 @@
 import { getConfig, settleClash } from '../sinks/notion';
 import { alike } from '../sinks/rows';
 import { queue } from '../sinks/sync';
-import { dbOf, KEEP_MS, REMOVED, type OpenCartDB } from './db';
+import { dbOf, KEEP_MS, REMOVED, usedUp, type OpenCartDB } from './db';
 import { known, locked, type ListId } from './lists';
 import { combine, sameInfo } from './merge';
 import { noteImported } from './names';
@@ -52,10 +52,12 @@ type Unsaved = (ids: string[]) => Promise<string | undefined>;
 const text = (it: Item) => JSON.stringify(it);
 const now = () => new Date().toISOString();
 const target = async (list: ListId) => { const c = await getConfig(list); return c?.token ? c.dataSourceId : undefined; };
-/** Delete a line inside a transaction, with the note that takes its row out of Notion. */
-async function drop(db: OpenCartDB, id: string, ds: string | undefined) {
-  await db.items.delete(id);
-  if (ds && !(await db.deleted.get([ds, id]))) await db.deleted.put({ ds, id }); // else: asked for already, and "sent" must stay
+/** Delete a line inside a transaction, with the note that takes its row out of Notion. The line is on another list now. */
+async function drop(db: OpenCartDB, it: Item, ds: string | undefined) {
+  await db.items.delete(it.id);
+  const used = usedUp(it);
+  // "sent" must stay when it was asked for already.
+  if (ds) await db.deleted.put({ ds, id: it.id, ...((await db.deleted.get([ds, it.id]))?.sent && { sent: true as const }), ...(used && { used }) });
 }
 
 /** Items that a move put on the target and that may still be on the source. */
@@ -154,7 +156,7 @@ export const moveItems = (from: ListId, to: ListId, ids: string[], { copy = fals
       for (const it of arrived) {
         const here = await src.items.get(it.id);
         if (here && text(here) !== text(it)) again.push(it.id); // edited, or read from Notion, meanwhile
-        else if (here) await drop(src, it.id, ds); // else: deleted meanwhile, and with a note for Notion
+        else if (here) await drop(src, here, ds); // else: deleted meanwhile, and with a note for Notion
       }
     });
     await finish(ids.filter((id) => !again.includes(id) && !out.left.some((it) => it.id === id)));
@@ -178,7 +180,7 @@ export const moveItems = (from: ListId, to: ListId, ids: string[], { copy = fals
 async function putBack(db: OpenCartDB, list: ListId, items: Item[], more?: () => Promise<unknown>) {
   const ids = new Set(items.map((it) => it.id));
   await queue(list, [...ids]);
-  await db.transaction('rw', db.items, db.deleted, async () => {
+  await db.transaction('rw', db.items, db.deleted, db.purchases, async () => {
     const there = await db.items.bulkGet(items.map((it) => it.id));
     for (const [i, it] of items.entries()) {
       const here = there[i];
@@ -195,7 +197,11 @@ const removed = (db: OpenCartDB, by: string) => db.deleted.where('ds').equals(RE
 /** Take a delete back, but not what someone else had deleted in Notion before. The notes stay until endUndo, so an interrupted Undo still knows what it was about. */
 export const undoDelete = (list: ListId, by: string): Promise<void> => settleClash().then(() => locked('items', async () => {
   const db = dbOf(await known(list)), notes = (await removed(db, by)).filter((d) => !d.undo!.back && !d.undo!.theirs);
-  if (notes.length) await putBack(db, list, notes.map((d) => d.undo!.was), () => db.deleted.bulkPut(notes.map((d) => ({ ...d, undo: { ...d.undo!, back: true as const } }))));
+  if (notes.length) await putBack(db, list, notes.map((d) => d.undo!.was), async () => {
+    await db.deleted.bulkPut(notes.map((d) => ({ ...d, undo: { ...d.undo!, back: true as const } })));
+    // The line is Bought with its order again, so what was put back in To sort since is sorted again.
+    for (const [id, was] of notes.flatMap((d) => Object.entries(d.undo!.sorted ?? {}))) await db.purchases.where('id').equals(id).and((p) => p.state === 'to-sort').modify((p) => { delete p.before; Object.assign(p, { state: 'sorted', ...was }); });
+  });
 }));
 /** After a look at Notion, or without one (looked: false): what is back, and what went again because someone else deleted it. One that was deleted here once more has another mark and is neither. */
 export async function endUndo(list: ListId, by: string, looked: boolean): Promise<Moved> {
@@ -234,7 +240,7 @@ export const undoMove = (from: ListId, to: ListId, by: string, unsaved?: Unsaved
       const line = await dst.items.get(a.line);
       if (!line || !alike(line, a.after)) continue; // changed since the look above
       if (!a.before) {
-        await drop(dst, a.line, dsTo);
+        await drop(dst, line, dsTo);
         if (inNotion.has(a.line)) out.stay = (out.stay ?? 0) + 1;
       } else if (text(a.before) !== text(a.after)) await dst.items.put({ ...a.before, updatedAt: now() }); // a change like any other, for the sync
       await dst.deleted.delete(at);
@@ -250,7 +256,7 @@ export const undoMove = (from: ListId, to: ListId, by: string, unsaved?: Unsaved
   await src.transaction('rw', src.items, src.deleted, async () => {
     for (const { a, copy } of rest) {
       const here = !copy && there.has(a.line) && (await src.items.get(a.was.id));
-      if (here && text(here) === text(a.was)) await drop(src, here.id, dsFrom);
+      if (here && text(here) === text(a.was)) await drop(src, here, dsFrom);
     }
   });
   await dst.deleted.bulkDelete(rest.map(({ at }) => at));

@@ -32,7 +32,8 @@ To change your name or the shared list later: click the OpenCart button, then **
 - **See only what is still to buy:** click **Want**.
 - **Open the shop page:** click the small arrow at the end of the row.
 - **After buying:** change **Want** to **Bought** at the end of the row.
-- **Add something:** on the product's page in the shop, click the OpenCart button, check the size and the quantity, and click **Save item**.
+- **Add something:** on the product's page in the shop, click the OpenCart button, check the size and the quantity, and click **Save as Want**. Have you put it in the shop's cart already? Then click **Save as In cart**, with the quantity you just added.
+- **Your cart:** open the cart in the shop, click the OpenCart button, and click **Save … selected**. The list then has as many **In cart** as your cart. If something is on our list already, OpenCart first shows what will change, for example **Update: 4 In cart, 2 stay in Want**. Click it if it is right. Is it something else? Click **New line**. Saving the same cart again changes nothing.
 - **×0** means the quantity is not known. Ask the person who added it.
 
 OpenCart never buys or pays for anything. You always do that yourself in the shop.

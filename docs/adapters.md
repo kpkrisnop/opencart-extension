@@ -30,15 +30,15 @@ One JSON file per site in `adapters/<site>.json`. Adapters are **data**, run by 
 
 ## Pages
 
-- `type`: `item` (one product) or `cart` (one product per `row`).
+- `type`: `item` (one product), `cart` (one product per `row`) or `orders` (one bought product per `row`, see Orders).
 - `match`: regex tested against the full page URL, but only on `site` and its subdomains. It cannot name another domain. First matching page of the first matching adapter wins.
-- `row` (cart): selector for one product line. Field selectors are relative to the row. Rows with neither name nor url are dropped.
+- `row` (cart, orders): selector for one product line. Field selectors are relative to the row. Rows with neither name nor url are dropped.
 - `waitFor`: selector (or `{sel, timeout}`) to wait for before extracting. Use it on SPAs (Shopee, AliExpress).
 - `verified`: set `false` when the page type was written without a real fixture. The popup shows "(unverified)".
 
 ## Fields
 
-`name, price, currency, originalPrice, image, images, variants, specs, sku, qty, seller, url, productId, description`
+`name, price, currency, originalPrice, image, images, variants, specs, sku, qty, seller, url, productId, description`, and on a page of orders `orderId, orderSeen, orderStatus`
 
 An address in `image`, `images` or `url` must be on the shop's own domain, or on a host that stands in the value the source read. Any other address is dropped, so that an adapter cannot send page data elsewhere.
 
@@ -75,8 +75,41 @@ In item mode, fields the adapter leaves empty are filled by the generic extracto
 | `text-regex` | `pattern`, `sel`?, `group`?, `flags`? | regex over the text of `sel` (or the row/body). Group 1 by default. |
 | `url` | `pattern`?, `group`? | page URL, or a regex group of it. |
 | `const` | `value` | a literal (`"THB"`, `"HomePro"`). |
+| `page-data` | `keys`, `join`? | orders only: values that the page's `data` took, joined with `join` (default `.`). Gives nothing when one of them is missing. |
 
 **Line totals:** some carts show only the total of a line. Add `"perQty": true` to that `price` or `originalPrice` source and the number is divided by the row's `qty`. The page must read `qty`; when it is empty, the source gives nothing instead of the total.
+
+## Orders
+
+A page with everything that was bought. The popup records its rows as purchases (`src/lib/purchases.ts`), and a person sorts them later. A wrong value there suggests the wrong line, or records an order twice.
+
+```json
+{ "type": "orders", "match": "^https://shop\\.test/orders", "row": "li.order a .product",
+  "data": { "start": "img", "take": [
+    { "prop": "item", "read": { "name": "name", "itemId": "item_id" } },
+    { "read": { "seen": "shipping.last_event" } } ] },
+  "status": { "leaveOut": "cancelled|refunded", "done": "completed" },
+  "fields": {
+    "name": [{ "from": "css", "sel": ".title" }], "qty": [{ "from": "css", "sel": ".qty" }],
+    "productId": [{ "from": "page-data", "keys": ["itemId"] }],
+    "orderId": [{ "from": "css", "closest": "a", "attr": "href", "transform": [{ "re": "/order/(\\d+)" }] }],
+    "orderSeen": [{ "from": "page-data", "keys": ["seen"] }],
+    "orderStatus": [{ "from": "css", "closest": "li.order", "sel": ".status" }] } }
+```
+
+- Each **product** is one row, also when one order has several.
+- `name`, `qty`, `orderId` and `orderStatus` are required, and so is `status`: two regular expressions, without regard to case, for the text of `orderStatus`. Rows that match `leaveOut` (orders that are cancelled, refunded or not paid yet) are dropped, and the popup says how many orders that were. `done` means that the order has arrived. A row without a status is never ticked by itself.
+- `orderSeen`: a time at or after the order was placed, such as the last delivery event: seconds or milliseconds since 1970, or a date. A line that was added to the list after it was not bought with this order.
+- **No id is made up here.** A row without `productId` asks the shopper, and cannot be saved as a new product.
+
+**`data`** is for a shop made with React that names the product only in the memory of the page. `start` is an element in the row. From there the reader (`src/lib/page-data.ts`) climbs through the components. Each entry of `take` is taken from the nearest one where **every** path in `read` gives a text or a number, so put a value that can be missing in an entry of its own. `prop` is the property of the component that holds the paths; without it the paths are tried in the properties themselves and in each one of them. It never climbs to an element that also holds a row with another link.
+
+- Name only what is needed. The same objects can hold the name and phone of a person.
+- `read` must have `name`. The page can change between the two reads, so the values of a row are used only when its link and name are still the same (a name may be cut with `...`). If `read` has `orderId`, that must agree as well.
+- No path goes through an element of the page or its window: the row then has nothing from that entry.
+- In a report the order numbers are replaced. It has none of this data, only `rowsWithoutProduct` in `orders.meta.json`.
+
+A program older than this page type refuses the whole adapter and keeps its own version: release the program first.
 
 ## Transforms
 
@@ -85,6 +118,6 @@ In item mode, fields the adapter leaves empty are filled by the generic extracto
 
 ## Fixtures and tests
 
-`fixtures/<site>/<name>.html` + `<name>.meta.json` (`{"url": ...}`, the URL the page had) + `<name>.expected.json` (`{field: {value, required}}`, an array of those for a cart).
+`fixtures/<site>/<name>.html` + `<name>.meta.json` (`{"url": ...}`, the URL the page had) + `<name>.expected.json` (`{field: {value, required}}`, an array of those for a cart or orders). For a page with `data` also `<name>.data.json`: what the reader would give, `[{"link": ..., "values": {...}}]` with one entry for each row, also for rows that are left out. `link` is the `href` as it stands in the row.
 
 `npm run test:adapter -- <site> [-v]` runs the adapter on every fixture of the site (jsdom, no waitFor) and compares: **required** fields must equal the expected value (expected null = must be empty); **optional** fields may be empty, but a value must equal the expected one (any value is allowed when expected is null). Strings compare after whitespace collapse; numbers within 0.005; urls after decodeURI. `variants` (`[{"name": "Size", "value": "M"}]`, name `null` for none) are compared entry by entry in order, and `specs` (`{"Weight": "1 kg"}`) name by name; each difference is reported on its own line.

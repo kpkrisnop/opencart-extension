@@ -22,6 +22,12 @@ jobs:
             echo "::error::The tag is $GITHUB_REF_NAME, but package.json says $version."
             exit 1
           fi
+      - name: The release notes are about this version
+        run: |
+          if [ "$(head -n 1 .github/release-notes.md)" != "# $GITHUB_REF_NAME" ] || ! tail -n +2 .github/release-notes.md | grep -q '[^[:space:]]'; then
+            echo "::error::.github/release-notes.md must start with \"# $GITHUB_REF_NAME\" and say below it what is new."
+            exit 1
+          fi
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -32,5 +38,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          {
+            tail -n +2 .github/release-notes.md
+            printf '\n%s\n' "Download OpenCart.zip and follow [the install guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install.md)."
+          } > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" .output-fixed-id/OpenCart.zip --verify-tag --title "OpenCart $GITHUB_REF_NAME" \
-            --notes "Download OpenCart.zip and follow [the install guide](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install.md)."
+            --notes-file "$RUNNER_TEMP/notes.md"

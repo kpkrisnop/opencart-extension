@@ -6,6 +6,7 @@ import { OpenCartDB, saveItems } from '../src/lib/db';
 import { emptyExtracted, type Extracted } from '../src/lib/extracted';
 import { importItems } from '../src/lib/import';
 import { productKey, toItem } from '../src/lib/merge';
+import { saveWith } from './answers';
 import { FIELDS, merge, type Page } from '../src/sinks/rows';
 
 // Invented shops: whether a real one has the option is its own business.
@@ -26,14 +27,14 @@ describe('a shop whose product id names the size (idPerVariant)', () => {
     const d = fresh();
     await saveItems([save({ variants: size })], {}, d);
     const cart = save({ qty: 2 }, 'cart');
-    expect((await saveItems([cart], {}, d)).duplicates).toMatchObject([{ productKey: KEY, existing: { variants: size } }]);
-    await saveItems([cart], 'replace', d);
-    expect(await d.items.toArray()).toMatchObject([{ qty: 2, variants: size }]);
+    expect((await saveItems([cart], {}, d)).duplicates).toMatchObject([{ productKey: KEY, lines: [{ variants: size }] }]);
+    await saveWith([cart], 'update', d);
+    expect(await d.items.toArray()).toMatchObject([{ qty: 2, status: 'in-cart', variants: size }]);
   });
-  it('works the other way round, and the size is filled in', async () => {
+  it('a line without its size gets it from the product page', async () => {
     const d = fresh();
-    await saveItems([save({}, 'cart')], {}, d);
-    await saveItems([save({ variants: size })], 'replace', d);
+    await saveItems([save({})], {}, d);
+    await saveWith([save({ variants: size })], 'replace', d);
     expect(await d.items.toArray()).toMatchObject([{ variants: size }]);
   });
   it('another size has another id, so it is another line', async () => {

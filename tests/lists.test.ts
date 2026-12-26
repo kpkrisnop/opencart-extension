@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIST_COLORS, type List } from '../src/lib/lists';
+import { answer } from './answers';
 import { apart, ratio, tokens } from './contrast';
 import { computer, line } from './sync-client';
 
@@ -65,7 +66,7 @@ it('the colours carry white text, differ from each other, and are neither the ye
 describe('what a list holds', () => {
   it('the first list keeps the database and entries it had; every other list has its own', async () => {
     const c = await computer(), b = await c.m.addList('B'), B = c.m.of(b.id);
-    expect([c.m.db.name, B.db.name, c.m.db.verno, B.db.verno, c.m.db.list, B.db.list]).toEqual(['opencart', 'opencart-' + b.id, 3, 3, 'main', b.id]);
+    expect([c.m.db.name, B.db.name, c.m.db.verno, B.db.verno, c.m.db.list, B.db.list]).toEqual(['opencart', 'opencart-' + b.id, 4, 4, 'main', b.id]);
     await c.m.setConfig({ token: 'k1' }); await B.setConfig({ token: 'k2' });
     await c.m.setNotionColors({ tags: { a: 'blue' }, projects: {} }); await B.setNotionColors({ tags: { b: 'pink' }, projects: {} });
     const { addedBy: _a, priceBy: _p, ...old } = line('old');
@@ -77,11 +78,11 @@ describe('what a list holds', () => {
   });
   it('the same product in two lists: two lines that know nothing of each other', async () => {
     const c = await computer(), B = c.m.of((await c.m.addList('B')).id);
-    const save = (id: string) => ({ ...line('1', { project: null }), id });
+    const save = (id: string) => ({ ...line('1', { project: null, status: 'want', capturedFrom: 'item' }), id });
     expect((await c.m.saveItems([save('a')])).saved).toHaveLength(1);
     expect(await B.saveItems([save('b')])).toMatchObject({ saved: [{ merged: false }], duplicates: [] });
-    expect((await B.saveItems([save('c')])).duplicates).toMatchObject([{ existing: { id: 'b' } }]);
-    await B.saveItems([save('c')], 'add');
+    expect((await B.saveItems([save('c')])).duplicates).toMatchObject([{ lines: [{ id: 'b' }] }]);
+    await answer((a) => B.saveItems([save('c')], a), 'add');
     expect([(await c.m.db.items.toArray()).map((i) => [i.id, i.qty]), (await B.db.items.toArray()).map((i) => [i.id, i.qty])]).toEqual([[['a', 1]], [['b', 2]]]);
     await B.deleteItems(['b'], 'ds');
     expect([await c.m.db.items.count(), await c.m.db.deleted.count(), await B.db.items.count(), await B.db.deleted.count()]).toEqual([1, 0, 0, 1]);

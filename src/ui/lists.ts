@@ -21,6 +21,8 @@ export async function listOfPage(): Promise<ListId> {
   return (await getLists()).find((l) => l.id === asked)?.id ?? currentList();
 }
 export const listQuery = (id: ListId) => '?list=' + encodeURIComponent(id);
+/** Behind the address of a list: its page To sort. With "/" and an id: one purchase there. */
+export const TO_SORT = '#to-sort';
 /** Everything on the page that is in the list's colour follows this. */
 export const wear = (list: List) => document.documentElement.style.setProperty('--lc', LIST_COLORS[list.color]);
 
