@@ -8,7 +8,6 @@ import { toJSON } from '../src/lib/export';
 import { importItems } from '../src/lib/import';
 import { toItem } from '../src/lib/merge';
 import type { SyncState } from '../src/sinks/sync';
-import { saveWith } from './answers';
 import { mountApp } from '../src/ui/app';
 import { problems } from '../src/ui/sync';
 
@@ -19,13 +18,12 @@ const until = (ok: () => unknown) => vi.waitFor(async () => { if (!(await ok()))
 const q = (id: string) => document.querySelector<HTMLElement>('[data-testid="' + id + '"]')!;
 beforeEach(async () => { fakeBrowser.reset(); await db.items.clear(); await db.deleted.clear(); });
 
-it('a line keeps the name of who saved it first, and a line without a name stays without', async () => {
-  await saveItems([made('Som')], {}, db);
-  await saveWith([made('Dad')], 'add', db);
-  expect(await db.items.toArray()).toMatchObject([{ addedBy: 'Som', qty: 2 }]);
+it('each line has the name of who saved it, and a line without a name stays without', async () => {
+  await saveItems([made('Som')], db);
+  await saveItems([made('Dad')], db);
+  expect((await db.items.toArray()).map((i) => i.addedBy).sort()).toEqual(['Dad', 'Som']);
   await db.items.clear();
-  await saveItems([made('')], {}, db);
-  await saveWith([made('Dad')], 'add', db);
+  await saveItems([made('')], db);
   const [it] = await db.items.toArray();
   expect(it).not.toHaveProperty('addedBy');
   await db.items.clear();

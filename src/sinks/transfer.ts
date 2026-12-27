@@ -17,11 +17,6 @@ const sleep = (ms: number) => new Promise<undefined>((r) => setTimeout(r, ms));
 /** So long a move or Undo waits for Notion. */
 const READ_MS = 5000;
 
-/** Whether any of them could be combined with a line on the target. */
-async function meets(from: ListId, to: ListId, ids: string[]): Promise<boolean> {
-  const keys = (await dbOf(await known(from)).items.bulkGet(ids)).flatMap((it) => (it ? [it.productKey] : []));
-  return (await dbOf(await known(to)).items.where('productKey').anyOf(keys).count()) > 0;
-}
 /** The move with all that belongs to it. by: its mark, the same when it goes on. unsaved: asked last, right before the move. Gives the name of an item that is being edited. */
 export async function carryOut({ from, to, ids, copy, fresh, undo }: MoveOrder, by: string, sync: (list: ListId, req: SyncRequest) => Promise<unknown>, unsaved: (list: ListId, ids: string[]) => Promise<string | undefined>): Promise<Moved> {
   const ask = (list: ListId, req: SyncRequest) => sync(list, req).catch(() => {});
@@ -36,10 +31,8 @@ export async function carryOut({ from, to, ids, copy, fresh, undo }: MoveOrder, 
     await Promise.race([ask(to, {}), sleep(READ_MS)]);
     try { return await undoMove(from, to, undo, (lines) => unsaved(to, lines)); } finally { void ask(from, {}); void ask(to, {}); }
   }
-  // What someone changed in Notion since the last read, "bought" above all, should go along, and must not get a quantity added that is still to buy.
-  // Without an answer it goes on: this works offline too.
-  const read = [...(fresh ? [] : [from]), ...((await meets(from, to, ids)) ? [to] : [])];
-  if (read.length) await Promise.race([Promise.all(read.map((list) => ask(list, { maxAge: 10_000 }))), sleep(READ_MS)]);
+  // What someone changed in Notion since the last read, "bought" above all, should go along. Without an answer it goes on: this works offline too.
+  if (!fresh) await Promise.race([ask(from, { maxAge: 10_000 }), sleep(READ_MS)]);
   try {
     const r = await moveItems(from, to, ids, { copy, by, unsaved: (ids) => unsaved(from, ids) });
     if (r.done.length) void ask(to, { ids: r.done });

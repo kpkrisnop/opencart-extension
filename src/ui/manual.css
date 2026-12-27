@@ -25,7 +25,7 @@
   .manual { top: 44px; height: calc(100vh - 92px); }
   .many > .manual { top: 49px; height: calc(100vh - 97px); }
 }
-/* What is left for the list is as narrow as in app.css below 1080px. The rows see that by themselves (item-row.css). */
+/* What is left for the list is as narrow as in app.css below 1080px. The rows see that by themselves. */
 @media (min-width: 1081px) and (max-width: 1440px) {
   .helping .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
   .helping .filters { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }

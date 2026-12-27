@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyExtracted } from '../src/lib/extracted';
-import { mergeItem, toItem } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
 import { PROPERTIES, toProperties } from '../src/sinks/rows';
 import { cell, NotionSim, plain } from './notion-sim';
-import { computer, go, line, updated, type Computer } from './sync-client';
+import { computer, go, line, seenAgain, updated, type Computer } from './sync-client';
 
 // An edit that could not be sent and is taken back: what others changed in Notion meanwhile must then arrive after all.
 
@@ -255,7 +253,7 @@ describe('any order, with edits taken back', () => {
       writer = c;
       if (rnd(2)) refuse(rnd(2) ? {} : { status: 502, after: rnd(2) === 1 });
       const change: Partial<Item> | undefined = what === 0 ? { qty: step + 2 } : what === 1 ? { notes: 'n' + step } : what === 2 ? { status: (['want', 'in-cart', 'bought', 'dropped'] as const)[rnd(4)]! }
-        : what === 3 ? (({ price, priceBy, priceHistory }) => ({ price, priceBy, priceHistory }))(mergeItem(it, toItem({ ...emptyExtracted(), price: 60 + 10 * rnd(4), currency: 'THB', qty: 1 }, { site: 's.test', capturedFrom: 'item', adapterVersion: null, addedBy: c === a ? 'Som' : 'Dad' }), 'replace'))
+        : what === 3 ? (({ price, priceBy, priceHistory }) => ({ price, priceBy, priceHistory }))(seenAgain(it, 60 + 10 * rnd(4), c === a ? 'Som' : 'Dad'))
         : what < 6 ? undo.get(c) : undefined;
       if (change) {
         undo.set(c, Object.fromEntries(Object.keys(change).map((k) => [k, it[k as keyof Item]])));

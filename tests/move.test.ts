@@ -31,18 +31,19 @@ describe('move and copy', () => {
     const { c, a, b, A, B } = await two(false);
     await A.save(full('1'), full('2'));
     const r = await c.m.moveItems(a, b, ['1', 'gone'], { copy });
-    expect([r.done.length, r.combined, r.left]).toEqual([1, 0, []]);
+    expect([r.done.length, r.left]).toEqual([1, []]);
     expect(r.done[0]).not.toBe('1');
     expect(await B.items()).toEqual([{ ...full('1'), id: r.done[0] }]);
     expect((await A.items()).map((i) => i.id)).toEqual(copy ? ['1', '2'] : ['2']);
     expect(await c.m.db.deleted.count()).toBe(0); // not connected: nothing to tell Notion
   });
-  it('a second copy finds the first one, and does not double', async () => {
+  it('every copy is a line of its own, and the first one stays as it is', async () => {
     const { c, a, b, A, B } = await two(false);
     await A.save(full('1'));
     const both = await Promise.all([c.m.moveItems(a, b, ['1'], { copy: true }), c.m.moveItems(a, b, ['1'], { copy: true })]);
-    expect(both.map((r) => [r.done.length, r.combined])).toEqual([[1, 0], [1, 1]]);
-    expect(await B.items()).toEqual([{ ...full('1'), id: both[0]!.done[0] }]);
+    const ids = both.flatMap((r) => r.done);
+    expect(new Set(ids).size).toBe(2);
+    expect(await B.items()).toEqual(ids.sort().map((id) => ({ ...full('1'), id })));
   });
   it('two windows that move the same items: one line each', async () => {
     const { c, a, b, A, B } = await two(false);
@@ -161,11 +162,11 @@ describe('with both lists in Notion', () => {
     expect([await A.items(), (await B.items()).length, await A.waiting(), await B.waiting()]).toEqual([[], 1, [], []]);
   });
   it('from a first list that has stopped: nothing is deleted in Notion, and a line that is on both lists does not count twice', async () => {
-    const { c, a, b, A, B, dsB } = await two();
-    await go((await B.save(full('shared')))()); await A.save(full('shared'), full('1'));
+    const { c, a, b, A, B, dsB } = await two(), shared = full('shared');
+    await go((await B.save(shared))()); await A.save(shared, full('1'));
     c.stored.set('notion', { token: K2, dataSourceId: dsB, databaseName: 'B' }); // as 1.6.1 leaves it, and nothing has looked yet
     const r = await c.m.moveItems(a, b, ['shared', '1']);
-    expect([r.done.length, r.combined, (await B.item('shared'))!.qty, await c.m.db.deleted.count(), !!(await c.m.getStop())]).toEqual([2, 1, 4, 0, true]);
+    expect([r.done.length, (await B.item('shared'))!.qty, await c.m.db.deleted.count(), !!(await c.m.getStop())]).toEqual([2, 4, 0, true]);
     await go(A.open()); await go(B.open());
     expect(ids(dsB)).toEqual([...r.done].sort());
   });

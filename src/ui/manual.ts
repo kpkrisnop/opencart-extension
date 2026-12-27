@@ -11,7 +11,7 @@ const block = (b: Topic['body'][number]) => typeof b === 'string' ? h('p', {}, .
   : h('dl', {}, ...b.map(([term, text, sign]) => h('div', {}, h('dt', {}, sign && icon(sign), term), h('dd', {}, ...words(text)))));
 
 /** The manual beside the list. tab: the page is too narrow for it, so the button opens it in a tab. */
-export function mountManual({ tab, first }: { tab: boolean; /** The topic to begin with. */ first: () => string }) {
+export function mountManual({ tab }: { tab: boolean }) {
   // One name: opening a topic closes the one before. Closed ones are still found by Chrome's own search in the page.
   const topics = new Map(TOPICS.map((t) => [t.id, h('details', { name: 'manual', 'data-testid': 'topic-' + t.id }, h('summary', {}, icon('chevron'), t.title), h('div', { class: 'text' }, ...t.body.map(block)))]));
   const close = h('button', { type: 'button', class: 'btn icon', 'aria-label': 'Close the manual', title: 'Close', 'data-testid': 'manual-close', onclick: () => show(false) }, icon('close'));
@@ -27,7 +27,7 @@ export function mountManual({ tab, first }: { tab: boolean; /** The topic to beg
     button.setAttribute('aria-expanded', String(on));
     if (!on) { if (inside) button.focus(); return; }
     if (!topics.get('start')!.parentElement) el.append(...topics.values()); // from the first time on
-    const topic = topics.get(id ?? '') ?? ([...topics.values()].some((t) => t.open) ? undefined : topics.get(first()));
+    const topic = topics.get(id ?? '') ?? ([...topics.values()].some((t) => t.open) ? undefined : topics.get('start'));
     if (topic) topic.open = true;
     title.focus({ preventScroll: true });
     topic?.scrollIntoView({ block: 'nearest' });
@@ -40,11 +40,11 @@ export function mountManual({ tab, first }: { tab: boolean; /** The topic to beg
   });
   return {
     el, button,
-    /** The address of a topic opens it. Then the address is again the one of the page beside it, given here. */
-    route(under: string) {
+    /** The address of a topic opens it. Then the address is again the one of the list. */
+    route() {
       const m = /^#help(?:\/(.+))?$/.exec(location.hash);
       if (tab || !m) return;
-      history.replaceState(history.state, '', location.pathname + location.search + under);
+      history.replaceState(history.state, '', location.pathname + location.search);
       show(true, m[1]);
     },
   };

@@ -2,10 +2,9 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { OpenCartDB, saveItems } from '../src/lib/db';
 import { emptyExtracted } from '../src/lib/extracted';
-import { mergeItem, productKey, toItem, variantKey } from '../src/lib/merge';
+import { productKey, toItem, variantKey } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
 import { parseVariants, variantText } from '../src/lib/variants';
-import { saveWith } from './answers';
 import { itemId as v1ItemId } from './fixtures/v1/merge';
 
 const ex = (o: object) => ({ ...emptyExtracted(), name: 'Speaker', url: 'https://x/item/1.html', productId: '1', price: 100, currency: 'THB', qty: 1, ...o });
@@ -57,45 +56,16 @@ describe('toItem', () => {
     expect(() => toItem(ex({ qty }), { site: 's', capturedFrom: 'cart', adapterVersion: null })).toThrow('Fill in the quantity of "Speaker"'));
 });
 
-describe('mergeItem', () => {
-  it('keeps user data, takes fresh extraction, appends price points on change', () => {
-    const a = toItem(ex({ variants: red, specs: { Weight: '1 kg' } }), { site: 'ae', capturedFrom: 'item', adapterVersion: 'ae@1', tags: ['desk'], project: 'Kitchen', now: '2026-12-01T00:00:00Z' });
-    const b = toItem(ex({ variants: [{ name: null, value: 'Red' }], price: 90, qty: 3 }), { site: 'ae', capturedFrom: 'cart', adapterVersion: 'ae@1', tags: ['iot'], now: '2026-12-02T00:00:00Z' });
-    expect(a.productKey).toBe(b.productKey);
-    const m = mergeItem({ ...a, notes: 'mine', aliases: ['ลำโพง'] }, b, 'replace');
-    expect(m).toMatchObject({ id: a.id, aliases: ['ลำโพง'], variants: red, specs: { Weight: '1 kg' } });
-    expect(m.tags).toEqual(['desk', 'iot']);
-    expect(m.project).toBe('Kitchen');
-    expect(m.notes).toBe('mine');
-    const typed = mergeItem(m, { ...b, notes: 'for the gate' }, 'replace');
-    expect(typed.notes).toBe('mine\nfor the gate');
-    expect(mergeItem(typed, { ...b, notes: 'for the gate' }, 'replace').notes).toBe('mine\nfor the gate');
-    expect(m.price).toBe(90);
-    expect(m.qty).toBe(3);
-    expect(m.status).toBe('in-cart');
-    expect(m.createdAt).toBe('2026-12-01T00:00:00Z');
-    expect(m.priceHistory.map((p) => p.price)).toEqual([100, 90]);
-    // The same price within the hour adds no point.
-    const c = toItem(ex({ variants: red, price: 90 }), { site: 'ae', capturedFrom: 'item', adapterVersion: 'ae@1', now: '2026-12-02T00:10:00Z' });
-    const m2 = mergeItem(m, c, 'add');
-    expect(m2.qty).toBe(4);
-    expect(m2.priceHistory).toHaveLength(2);
-  });
-  it('the quantity is added or replaced as the shopper chose, on item and cart pages alike', () => {
-    const save = (from: 'item' | 'cart', qty: number) => toItem(ex({ qty }), { site: 's', capturedFrom: from, adapterVersion: null });
-    for (const from of ['item', 'cart'] as const) {
-      expect(mergeItem(save('cart', 4), save(from, 1), 'add').qty).toBe(5);
-      expect(mergeItem(save('cart', 4), save(from, 1), 'replace').qty).toBe(1);
-    }
-  });
+describe('what a page gives', () => {
   it('drops non-http links from page data', () => {
     const it1 = toItem(ex({ url: 'javascript:alert(1)', images: ['data:text/html,x', 'https://a/b.jpg'] }), { site: 's', capturedFrom: 'item', adapterVersion: null });
     expect(it1.url).toBe('');
     expect(it1.images).toEqual(['https://a/b.jpg']);
   });
-  it('bought/dropped status survives a re-capture', () => {
-    const a = { ...toItem(ex({}), { site: 's', capturedFrom: 'item', adapterVersion: null }), status: 'bought' as const };
-    expect(mergeItem(a, toItem(ex({}), { site: 's', capturedFrom: 'cart', adapterVersion: null }), 'replace').status).toBe('bought');
+  it('a row of an order: the number stays on the line, and without a product id or a link nothing is made up', () => {
+    const it1 = toItem(ex({ url: '', productId: null, orderId: 'A1', qty: 2 }), { site: 's', capturedFrom: 'listing', adapterVersion: null, status: 'bought' });
+    expect(it1).toMatchObject({ status: 'bought', productId: 'unknown', url: '', orders: [{ id: 'A1', qty: 2 }] });
+    expect(toItem(ex({}), { site: 's', capturedFrom: 'cart', adapterVersion: null })).not.toHaveProperty('orders');
   });
 });
 
@@ -107,56 +77,31 @@ describe('saveItems', () => {
     return d;
   };
 
-  it('an open line in the same project: nothing is written until there is an answer', async () => {
-    const old = { ...line({ qty: 2 }, { project: 'A', tags: ['desk'], now: '2026-12-01T00:00:00Z' }), notes: 'mine', aliases: ['x'] };
-    const d = await store(old);
-    const fresh = () => line({ qty: 3, price: 80 }, { project: 'A', now: '2026-12-03T00:00:00Z' });
-    const other = () => line({ productId: '2' }, { project: 'A' });
-    const res = await saveItems([fresh(), other()], {}, d);
-    expect(res.saved).toEqual([]);
-    expect(res.duplicates).toMatchObject([{ productKey: 's:1', lines: [{ id: old.id }], fresh: { qty: 3 }, options: [{ kind: 'add' }, { kind: 'replace' }], again: false }]);
-    expect(await d.items.toArray()).toEqual([old]); // also not the row that was no duplicate, or a repeat would add it twice
-
-    const added = await saveWith([fresh(), other()], 'add', d);
-    expect(added.duplicates).toEqual([]);
-    expect(added.saved.map((s) => s.merged)).toEqual([true, false]);
-    expect(await d.items.get(old.id)).toMatchObject({ qty: 5, price: 80, tags: ['desk'], notes: 'mine', aliases: ['x'], status: 'want', project: 'A', priceHistory: [{ price: 100 }, { price: 80 }] });
-    await saveWith([fresh()], 'replace', d);
-    expect((await d.items.get(old.id))!.qty).toBe(3);
-    expect(await d.items.count()).toBe(2);
-  });
-  it('a new line is no answer when the line is in the same project', async () => {
-    const d = await store(line({}, { project: 'A' })), ask = await saveItems([line({}, { project: 'A' })], {}, d), [q] = ask.duplicates;
-    expect((await saveItems([line({}, { project: 'A' })], { [q!.key]: { option: 'separate', seen: q!.seen } }, d)).duplicates).toHaveLength(1);
-    expect(await d.items.count()).toBe(1);
-  });
-  it('another project, or only bought and dropped lines: a new line', async () => {
-    const d = await store(line({}, { project: 'A' }), { ...line({}, { project: 'B' }), status: 'bought' }, { ...line({}, { project: 'B' }), status: 'dropped' }, line());
-    const res = await saveItems([line({}, { project: 'B' })], {}, d);
-    expect(res).toMatchObject({ duplicates: [], saved: [{ merged: false }] });
-    expect(await d.items.count()).toBe(5);
-  });
-  it('without a project, an open line in some project is a duplicate that may also stay separate', async () => {
-    const old = line({ qty: 2 }, { project: 'A' });
-    const d = await store(old);
-    expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ lines: [{ id: old.id }], options: [{ kind: 'add' }, { kind: 'replace' }, { kind: 'separate' }] }]);
-    await saveWith([line()], 'add', d);
-    expect(await d.items.toArray()).toMatchObject([{ id: old.id, qty: 3, project: 'A' }]);
-    await saveWith([line()], 'separate', d);
-    expect(await d.items.count()).toBe(2);
-    // Now a line without a project exists: that one is meant, and "separate" makes no sense any more.
-    expect((await saveItems([line()], {}, d)).duplicates).toMatchObject([{ lines: [{ project: null }], options: [{ kind: 'add' }, { kind: 'replace' }] }]);
-  });
-  it('two saves at the same moment cannot both make a line', async () => {
+  it('the same product twice: two lines, and the first is what it was, letter for letter', async () => {
     const d = await store();
-    const res = await Promise.all([saveItems([line()], {}, d), saveItems([line()], {}, d)]);
-    expect(res.map((r) => r.duplicates.length).sort()).toEqual([0, 1]);
-    expect(await d.items.count()).toBe(1);
+    await saveItems([line({ qty: 2 }, { project: 'A', tags: ['desk'], now: '2026-12-01T00:00:00Z' })], d);
+    const first = JSON.stringify(await d.items.toArray());
+    await saveItems([line({ qty: 3, price: 80, name: 'New name' }, { project: 'A', now: '2026-12-03T00:00:00Z' })], d);
+    const [a, b] = await d.items.orderBy('updatedAt').toArray();
+    expect(JSON.stringify([a])).toBe(first);
+    expect(b).toMatchObject({ qty: 3, price: 80, name: 'New name', createdAt: '2026-12-03T00:00:00Z', priceHistory: [{ price: 80 }] });
+    expect(b!.productKey).toBe(a!.productKey);
+  });
+  it.each(['want', 'in-cart', 'bought', 'dropped'] as const)('a line that is there with status %s is not touched by a cart or an order', async (status) => {
+    const old = { ...line({ qty: 2 }), status }, d = await store(old);
+    await saveItems([line({ qty: 5 }, { capturedFrom: 'cart' })], d);
+    await saveItems([line({ qty: 5, orderId: 'A1' }, { capturedFrom: 'listing', status: 'bought' })], d);
+    expect(await d.items.get(old.id)).toEqual(old);
+    expect((await d.items.toArray()).filter((i) => i.id !== old.id).map((i) => i.status).sort()).toEqual(['bought', 'in-cart']);
+  });
+  it('a line is never written over, and of a save that fails nothing stays', async () => {
+    const old = line(), d = await store(old);
+    await expect(saveItems([line({ productId: '2' }), { ...line({ qty: 9 }), id: old.id }], d)).rejects.toThrow();
+    expect(await d.items.toArray()).toEqual([old]);
   });
 });
 
-it('"Desk" and "desk" are one tag on a line; the spelling already there stays', () => {
+it('"Desk" and "desk" are one tag on a line; the first spelling stays', () => {
   const make = (tags: string[]) => toItem({ ...emptyExtracted(), name: 'x', qty: 1 }, { site: 's', capturedFrom: 'item', adapterVersion: null, tags });
   expect(make(['Desk', 'desk', 'iot']).tags).toEqual(['Desk', 'iot']);
-  expect(mergeItem(make(['Desk']), make(['desk', 'IoT']), 'add').tags).toEqual(['Desk', 'IoT']);
 });

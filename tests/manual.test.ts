@@ -19,14 +19,10 @@ describe('the texts of the manual', () => {
   });
   it('what is bold stands on a screen, in the same words', () => {
     const bold = all.flatMap((t) => { const parts = t.split('**'); expect(parts.length % 2, t).toBe(1); return parts.filter((_, i) => i % 2); });
-    expect(bold.length).toBeGreaterThan(20);
+    expect(bold.length).toBeGreaterThan(15);
     // Put together from a status, or from a number.
     const made = [...STATUSES.map((s) => 'Save as ' + STATUS_LABEL[s]), '×0'];
     for (const b of bold) expect(made.includes(b) || code.includes(b), b).toBe(true);
-  });
-  it('the buttons of To sort have the names they have there', () => {
-    const page = readFileSync('src/ui/to-sort.ts', 'utf8');
-    for (const b of TOPICS.find((t) => t.id === 'to-sort')!.body) if (typeof b !== 'string') for (const [name] of b) expect(page).toContain(name);
   });
   it('explains every status under its own name and sign', () => {
     const pairs = TOPICS.find((t) => t.id === 'status')!.body.flatMap((b) => (typeof b === 'string' ? [] : b));

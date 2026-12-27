@@ -48,7 +48,7 @@ Fix the adapter, not the test: change expected.json only when it contradicts wha
 1. `new <site> <domain>` (`<site>` in small letters, digits and `-`), then `snapshot` one item page with variants (`item-1`) and one without (pass the name `item-2`). `snapshot` exits 1 after writing the files when its privacy check finds something: remove that by hand. Correct each expected.json by hand.
 2. A cart page needs a logged-in browser: ask the user to open their cart and use **Report a problem**. Without that fixture, write the cart page from what you know and set `"verified": false`.
 3. Fix `match` for each page type, then follow "Fix a site" from step 2.
-4. `productId` must be identical on the item page and the cart row, or the two saves will not merge. If the cart does not show the chosen size, read `idPerVariant` in `docs/adapters.md`.
+4. `productId` must be identical on the item page and the cart row, or OpenCart cannot tell that both are the same product. If the cart does not show the chosen size, read `idPerVariant` in `docs/adapters.md`.
 
 ## Before you finish
 

@@ -57,7 +57,7 @@ Never add, rename or delete columns or change their type.
 
 ## Add
 
-1. Look for the same product first, by link and by name and variant. The same product can have several links. If it is there, say so, with its status, and offer to raise its quantity. If its quantity is unknown, ask for the new total. If it is `bought` or `dropped`, ask whether they want a new line.
+1. Look for the same product first, by link and by name and variant. The same product can have several links. If it is there, say so, with its status and date. The list is a logbook: add a new line and leave the old one as it is, unless the user asks to change that one.
 2. Get the facts from the user or from the page they gave. Never invent or estimate a price: leave it empty and say so. Ask for the quantity if they did not say it. If the page has choices such as size or colour and they did not say which, ask: the price can depend on it.
 3. Make a new random UUID for `Item ID`. Use a tool that makes one if you have it, and check that no row has it already. Without `Item ID`, OpenCart ignores the row.
 4. Create the row in the database itself, with nothing in the page below it:
@@ -80,7 +80,7 @@ Never add, rename or delete columns or change their type.
 
 - `Price By`: only when a person told you the price. If you read it on the page, leave it empty.
 - `Added By`: the user's name as it is written in other rows. Not known? Ask once or leave it empty. Never your own name.
-- Leave `Product ID`, `Captured From`, `Captured At` and `Created At` empty. OpenCart fills in the dates for itself. With a wrong `Product ID`, a later save could go into the wrong item. Without one, saving the same product in Chrome later makes a second line: mention that once.
+- Leave `Product ID`, `Captured From`, `Captured At` and `Created At` empty. OpenCart fills in the dates for itself. Never guess a `Product ID`: it says which product a line is.
 - Never duplicate a row in Notion to make a new one: the copy has the same `Item ID`.
 
 ## Change

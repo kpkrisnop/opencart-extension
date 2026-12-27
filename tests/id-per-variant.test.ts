@@ -2,11 +2,10 @@ import 'fake-indexeddb/auto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { loadAdapters, SHOPS_KEY } from '../src/lib/adapters';
-import { OpenCartDB, saveItems } from '../src/lib/db';
+import { OpenCartDB } from '../src/lib/db';
 import { emptyExtracted, type Extracted } from '../src/lib/extracted';
 import { importItems } from '../src/lib/import';
 import { productKey, toItem } from '../src/lib/merge';
-import { saveWith } from './answers';
 import { FIELDS, merge, type Page } from '../src/sinks/rows';
 
 // Invented shops: whether a real one has the option is its own business.
@@ -23,24 +22,10 @@ let n = 0;
 const fresh = () => new OpenCartDB('id-per-variant-' + n++);
 
 describe('a shop whose product id names the size (idPerVariant)', () => {
-  it('asks when the cart holds a product saved from its own page, and keeps the size', async () => {
-    const d = fresh();
-    await saveItems([save({ variants: size })], {}, d);
-    const cart = save({ qty: 2 }, 'cart');
-    expect((await saveItems([cart], {}, d)).duplicates).toMatchObject([{ productKey: KEY, lines: [{ variants: size }] }]);
-    await saveWith([cart], 'update', d);
-    expect(await d.items.toArray()).toMatchObject([{ qty: 2, status: 'in-cart', variants: size }]);
-  });
-  it('a line without its size gets it from the product page', async () => {
-    const d = fresh();
-    await saveItems([save({})], {}, d);
-    await saveWith([save({ variants: size })], 'replace', d);
-    expect(await d.items.toArray()).toMatchObject([{ variants: size }]);
-  });
-  it('another size has another id, so it is another line', async () => {
-    const d = fresh();
-    const r = await saveItems([save({ variants: size }), save({ productId: '60434031', variants: [{ name: 'ขนาด (นิ้ว)', value: '3/4' }] })], {}, d);
-    expect(r.saved).toHaveLength(2);
+  it('has one key for a product from its own page and from the cart, and another key for another size', () => {
+    expect(save({ variants: size }).productKey).toBe(KEY);
+    expect(save({ qty: 2 }, 'cart').productKey).toBe(KEY);
+    expect(save({ productId: '60434031', variants: [{ name: 'ขนาด (นิ้ว)', value: '3/4' }] }).productKey).not.toBe(KEY);
   });
   it('without a product id the choice still counts; other shops are unchanged', () => {
     expect(productKey(SITE, 'unknown', size)).not.toBe(productKey(SITE, 'unknown', []));

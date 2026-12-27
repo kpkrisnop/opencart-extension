@@ -303,13 +303,13 @@ describe('product keys follow the adapters in use', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it('a save after the change finds the line, and an import gets the new key', async () => {
+  it('a save after the change has the key of the line, and an import gets the new key', async () => {
     const it0 = line();
     const name = await stored(it0);
     await use(flagged());
     const d = new OpenCartDB(name);
     await d.open();
-    expect((await saveItems([line({ variants: [] })], {}, d)).duplicates).toMatchObject([{ productKey: KEY, lines: [{ id: it0.id }] }]);
+    expect([line({ variants: [] }).productKey, (await d.items.get(it0.id))!.productKey]).toEqual([KEY, KEY]);
     await use(); // the set follows at the import itself
     const again = line({ productKey: KEY });
     await importItems(JSON.stringify([again]), d);

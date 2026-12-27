@@ -215,7 +215,7 @@ const blank = (p: Page): Item => ({
   priceHistory: [], tags: [], project: null, status: 'want', notes: '', aliases: [], adapterVersion: 'Notion',
 });
 
-/** The product key follows from the other fields, as in import.ts: a wrong one would merge later saves into another product. */
+/** The product key follows from the other fields, as in import.ts: a wrong one would say that it is another product. */
 function rekey(it: Item): Item {
   // A line saved by V1 has its product in its id. Its row has no Product ID until the computer that saved it fills it in.
   const v1 = it.site && it.id.startsWith(it.site + ':');

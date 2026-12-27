@@ -31,9 +31,11 @@ To change your name or the shared list later: click the OpenCart button, then **
 - **See the list:** click the OpenCart button, then **List**. It updates every minute while it is open. **Refresh** updates it now.
 - **See only what is still to buy:** click **Want**.
 - **Open the shop page:** click the small arrow at the end of the row.
-- **After buying:** change **Want** to **Bought** at the end of the row.
-- **Add something:** on the product's page in the shop, click the OpenCart button, check the size and the quantity, and click **Save as Want**. Have you put it in the shop's cart already? Then click **Save as In cart**, with the quantity you just added.
-- **Your cart:** open the cart in the shop, click the OpenCart button, and click **Save … selected**. The list then has as many **In cart** as your cart. If something is on our list already, OpenCart first shows what will change, for example **Update: 4 In cart, 2 stay in Want**. Click it if it is right. Is it something else? Click **New line**. Saving the same cart again changes nothing.
+- **After buying at Shopee:** open **My Purchases** in Shopee (การซื้อของฉัน) and click the OpenCart button. Tick what you want on our list, correct the quantity if it is wrong, and click **Save … as Bought**. **Already saved** means that this computer saved that order before.
+- **After buying anywhere else:** change **Want** to **Bought** at the end of the row.
+- **Add something:** on the product's page in the shop, click the OpenCart button, check the size and the quantity, and click **Save as Want**. Have you put it in the shop's cart already? Then click **Save as In cart**.
+- **Your cart:** open the cart in the shop, click the OpenCart button, take the tick off what you do not want, and click **Save … selected**. These lines are In cart.
+- **Every save makes new lines.** The date and time on a line say when it was saved. Nothing that is on the list changes. If you do not need an older line any more, delete it.
 - **×0** means the quantity is not known. Ask the person who added it.
 
 OpenCart never buys or pays for anything. You always do that yourself in the shop.

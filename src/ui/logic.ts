@@ -20,25 +20,26 @@ export function filterExceptStatus(items: Item[], f: Filters): Item[] {
   });
 }
 
-export function filterItems(items: Item[], f: Filters, sort: Sort = BY_CHANGE): Item[] {
+export function filterItems(items: Item[], f: Filters, sort: Sort = NEWEST): Item[] {
   return sortItems(filterExceptStatus(items, f).filter((it) => f.status === 'all' || it.status === f.status), sort);
 }
 
 const DATES = ['Oldest first', 'Newest first'] as const, WORDS = ['A to Z', 'Z to A'] as const;
 /** What the list can be sorted by. ways: the text for up and for down. down: starts with the largest. */
 export const SORTS = {
+  created: { label: 'Date saved', ways: DATES, down: true },
   updated: { label: 'Last changed', ways: DATES, down: true },
-  created: { label: 'Date added', ways: DATES, down: true },
   price: { label: 'Price', ways: ['Lowest first', 'Highest first'], down: false },
   name: { label: 'Name', ways: WORDS, down: false },
   by: { label: 'Added by', ways: WORDS, down: false },
 } as const;
 export interface Sort { by: keyof typeof SORTS; down: boolean }
-export const BY_CHANGE: Sort = { by: 'updated', down: true };
+/** A logbook: what was saved last stands on top, also when an older line was changed since. */
+export const NEWEST: Sort = { by: 'created', down: true };
 /** As stored on this computer. Anything else gives the usual order. */
 export function readSort(text: string | null): Sort {
   const [by, way] = (text ?? '').split(' ');
-  return Object.hasOwn(SORTS, by!) && (way === 'up' || way === 'down') ? { by: by as Sort['by'], down: way === 'down' } : BY_CHANGE;
+  return Object.hasOwn(SORTS, by!) && (way === 'up' || way === 'down') ? { by: by as Sort['by'], down: way === 'down' } : NEWEST;
 }
 export const writeSort = (s: Sort) => `${s.by} ${s.down ? 'down' : 'up'}`;
 
@@ -151,6 +152,8 @@ export const day = (iso: string) => {
   const d = new Date(iso);
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 };
+/** "3 Dec, 14:05": the time of a save. */
+export const when = (iso: string) => `${day(iso)}, ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 
 export const STATUS_LABEL: Record<StatusFilter, string> = { all: 'All', want: 'Want', 'in-cart': 'In cart', bought: 'Bought', dropped: 'Dropped' };
 

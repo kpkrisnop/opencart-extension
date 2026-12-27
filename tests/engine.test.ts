@@ -36,7 +36,7 @@ describe('sources', () => {
   it('jsonld path through @graph, arrays take first, all keeps list', () => {
     expect(one('name', { from: 'jsonld', path: 'name' })).toBe('LD Name');
     expect(one('price', { from: 'jsonld', path: 'offers.price' })).toBe(1250);
-    expect(one('images', { from: 'jsonld', path: 'image', all: true })).toEqual(['/a.jpg', '/b.jpg']);
+    expect(one('images', { from: 'jsonld', path: 'image', all: true })).toEqual(['https://shop.test/a.jpg', 'https://shop.test/b.jpg']);
     expect(one('seller', { from: 'jsonld', path: 'name', type: 'Organization' })).toBe('Org');
   });
   it('meta, script-json (sel and pattern), text-regex, url, const', () => {
@@ -59,7 +59,7 @@ describe('sources', () => {
     expect(readField('seller', [{ from: 'css', closest: 'article', sel: '.sn' }], { doc: d, url: URL_, root: row })).toBeNull();
   });
   it('transforms run in order', () => {
-    expect(one('url', { from: 'css', sel: 'a.lnk', attr: 'href', transform: ['strip-query', { re: '/item/(\\d+)', to: 'id-$1' }] })).toBe('id-55');
+    expect(one('productId', { from: 'css', sel: 'a.lnk', attr: 'href', transform: ['strip-query', { re: '/item/(\\d+)', to: 'id-$1' }] })).toBe('id-55');
   });
 });
 

@@ -60,7 +60,7 @@ An element inside `pair` is read as `labelAttr`/`valueAttr` if given and present
 
 In item mode, fields the adapter leaves empty are filled by the generic extractor (JSON-LD Product, microdata, Open Graph, `<h1>`/title, canonical URL; quantity, variants, specs and store only where the page is clear). Then: `url` defaults to the page URL, `productId` to a hash of the url. `qty` has no default: when the page shows none, 0 or less it stays empty and the popup asks, so give `qty` a source on item pages too.
 
-**Product key:** a saved line has its own random id. Lines of the same product and choice share a `productKey`, `site:productId[:hash(variants)]`, which is how the popup sees that something is already on the list. It ignores variant names, case and spaces, so `Color: Atom Voice` (item page) and `Atom Voice` (cart row) match. Make `productId` identical on the item page and the cart row of the same product.
+**Product key:** a saved line has its own random id. Lines of the same product and choice share a `productKey`, `site:productId[:hash(variants)]`, which says that they are the same product. A save never joins them. It ignores variant names, case and spaces, so `Color: Atom Voice` (item page) and `Atom Voice` (cart row) match. Make `productId` identical on the item page and the cart row of the same product.
 
 **`"idPerVariant": true`** (beside `site`): the shop gives every size or colour its own `productId`, so the key is `site:productId` without the variants. Use it when the item page names the choice and the cart does not, and only when saved pages prove that different choices have different ids. Otherwise two sizes become one line. Lines already saved are corrected when the list opens and when a downloaded adapter changes this option, in both directions. Lines are never joined.
 
@@ -81,7 +81,7 @@ In item mode, fields the adapter leaves empty are filled by the generic extracto
 
 ## Orders
 
-A page with everything that was bought. The popup records its rows as purchases (`src/lib/purchases.ts`), and a person sorts them later. A wrong value there suggests the wrong line, or records an order twice.
+A page with everything that was bought. The popup shows its rows, and saves the ticked ones as Bought lines. The order number and the product tell whether a row was saved before (`src/lib/orders.ts`), so a wrong value there offers an order twice.
 
 ```json
 { "type": "orders", "match": "^https://shop\\.test/orders", "row": "li.order a .product",
@@ -98,9 +98,9 @@ A page with everything that was bought. The popup records its rows as purchases 
 ```
 
 - Each **product** is one row, also when one order has several.
-- `name`, `qty`, `orderId` and `orderStatus` are required, and so is `status`: two regular expressions, without regard to case, for the text of `orderStatus`. Rows that match `leaveOut` (orders that are cancelled, refunded or not paid yet) are dropped, and the popup says how many orders that were. `done` means that the order has arrived. A row without a status is never ticked by itself.
-- `orderSeen`: a time at or after the order was placed, such as the last delivery event: seconds or milliseconds since 1970, or a date. A line that was added to the list after it was not bought with this order.
-- **No id is made up here.** A row without `productId` asks the shopper, and cannot be saved as a new product.
+- `name`, `qty`, `orderId` and `orderStatus` are required, and so is `status`: two regular expressions, without regard to case, for the text of `orderStatus`. Rows that match `leaveOut` (orders that are cancelled, refunded or not paid yet) are dropped, and the popup says how many orders that were. `done` means that the order has arrived. For any other status the popup shows the shop's own word in the row.
+- `orderSeen`: a time at or after the order was placed, such as the last delivery event: seconds or milliseconds since 1970, or a date. The popup does not use it now.
+- **No id is made up here.** A row without `productId` can be saved, without a link to the shop, and the popup says so.
 
 **`data`** is for a shop made with React that names the product only in the memory of the page. `start` is an element in the row. From there the reader (`src/lib/page-data.ts`) climbs through the components. Each entry of `take` is taken from the nearest one where **every** path in `read` gives a text or a number, so put a value that can be missing in an entry of its own. `prop` is the property of the component that holds the paths; without it the paths are tried in the properties themselves and in each one of them. It never climbs to an element that also holds a row with another link.
 

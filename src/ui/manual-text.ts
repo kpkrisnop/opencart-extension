@@ -7,7 +7,8 @@ export interface Topic { id: string; title: string; body: (string | [term: strin
 export const TOPICS: Topic[] = [
   { id: 'start', title: 'What OpenCart does', body: [
     'OpenCart is one shopping list for all your shops. When you find something in a shop, save it here with its picture, price, choice and quantity.',
-    'To go back to it in the shop, click the small arrow at the end of the line.',
+    'It works like a logbook. Every save adds new lines with the date and time, and never changes a line that is already there.',
+    'To go back to a product in the shop, click the small arrow at the end of its line.',
     'OpenCart never buys or pays for anything. You do that yourself in the shop.',
   ] },
   { id: 'status', title: 'Want, In cart, Bought, Dropped', body: [
@@ -20,24 +21,20 @@ export const TOPICS: Topic[] = [
     'Change the status with the menu at the end of the line. To see only the lines with one status, click its name at the top of the page.',
   ] },
   { id: 'save', title: 'Save from a shop', body: [
-    'Open the product or your cart in the shop, then click the OpenCart button next to Chrome\'s address bar. Check the choice and the quantity before you save.',
+    'Open the page in the shop, then click the OpenCart button next to Chrome\'s address bar. Check the choice and the quantity before you save.',
     [
       ['From a product page', 'Click **Save as Want** or **Save as In cart**.'],
-      ['From your cart', 'OpenCart sets In cart to the number in the shop\'s cart and takes those pieces from Want. If you want 6 and put 4 in the cart, you get 4 In cart, and 2 stay in Want. It shows you this first, and one click accepts it.'],
+      ['From your cart', 'Tick what you want to keep and save. The lines are In cart.'],
+      ['From your orders', 'Tick what you bought and save. The lines are Bought. This works for Shopee.'],
     ],
+    'If you save the same product again, you get one more line. The time on each line shows which one is newer. Delete the older line if you do not need it, or change its status.',
     'If a line says **×0**, nobody has filled in the quantity yet.',
   ] },
-  { id: 'to-sort', title: 'To sort', body: [
-    'After you buy something at Shopee, open your orders there, click the OpenCart button and record the purchases. They wait in **To sort** until you say what they belong to.',
-    'On that page, what you bought is on the left and what it does to your list is on the right. If that is right, click **Confirm**. Your list stays as it is until you do.',
-    [
-      ['Choose another line', 'OpenCart picked the wrong line, and you want to pick the right one.'],
-      ['Separate purchase', 'It was never on your list. It gets a line of its own.'],
-      ['Split', 'You bought several, and they belong on more than one line, for example 1 for this line and 1 as a separate purchase.'],
-      ['Ignore', 'It has nothing to do with this list.'],
-    ],
-    'You can undo any of this later. Open **Sorted** or **Ignored** at the bottom of the page and click **Undo**. If you deleted the line of a purchase, open your orders again and click **Sort again** there. If its line is on another list now, move it back first.',
-    'Purchases waiting here are only on the computer that recorded them, so sort them on that one.',
+  { id: 'orders', title: 'Save your Shopee orders', body: [
+    'Open your orders at Shopee and scroll down until you see the ones you want. Then click the OpenCart button, correct the quantities if you need to, and save.',
+    'An order you saved before says **Already saved** and is not ticked. If you tick it anyway, you get a second line.',
+    'Cancelled, refunded and unpaid orders are left out.',
+    'OpenCart knows which orders were saved from this computer only. If someone else saved an order from theirs, it does not say so here.',
   ] },
   { id: 'projects', title: 'Projects and tags', body: [
     [
@@ -45,7 +42,6 @@ export const TOPICS: Topic[] = [
       ['Tag', 'Any word that helps you find it again, such as urgent. A line can have several.'],
     ],
     'Click the name of a line to change them. To tag several lines at once, tick them, type the tag and click **Add tag**.',
-    'If you need the same product for two projects, each project gets its own line. Tags never split a line in two.',
   ] },
   { id: 'lists', title: 'Several lists', body: [
     'You can have more than one list, for example one for the family and one for work. Click the gear to open **Settings**, then **Add a list**.',
@@ -62,6 +58,6 @@ export const TOPICS: Topic[] = [
     'When you delete or move lines, a message with **Undo** appears for about 10 seconds.',
     'On a shared list, **Delete** removes the line for everyone. If you bought it, set it to Bought instead.',
     'To make a backup, click **All**, clear the search and the filters, then choose **Export** and **JSON**. The file holds only the lines you can see, or only the ticked ones if you ticked any. **Import** puts them back.',
-    'Back up each list separately. Purchases still waiting in To sort are not in the file.',
+    'Back up each list separately.',
   ] },
 ];

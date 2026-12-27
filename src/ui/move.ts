@@ -18,7 +18,7 @@ async function goesOn(key: string, { from, ids, copy, undo }: MoveOrder, to: Lis
     look();
   });
   browser.runtime.sendMessage({ type: 'version' } satisfies Message).catch(() => {}); // starts the worker
-  return { done: [], combined: 0, left: [], by: key, late: { ended, text: undo ? 'OpenCart was interrupted. Undo goes on by itself.' : copy ? `OpenCart was interrupted while copying to ${to.name}. It will say what to check.` : `OpenCart was interrupted. The move to ${to.name} goes on by itself.` } };
+  return { done: [], left: [], by: key, late: { ended, text: undo ? 'OpenCart was interrupted. Undo goes on by itself.' : copy ? `OpenCart was interrupted while copying to ${to.name}. It will say what to check.` : `OpenCart was interrupted. The move to ${to.name} goes on by itself.` } };
 }
 
 /** Move, copy or undo. The worker does it, so it goes on when this window is closed. unsaved: what is being edited on this page. */
@@ -76,8 +76,8 @@ export function question(testid: string, title: string, text: string | string[],
 }
 const them = (n: number) => (n === 1 ? 'it' : 'them');
 /** What a move or copy did, for a person. */
-export function movedText({ done, combined, left }: Moved, to: List, copy: boolean): string {
-  return [...(done.length ? [`${copy ? 'Copied' : 'Moved'} ${done.length} to ${to.name}${combined ? `, ${combined} combined` : ''}.`] : []),
+export function movedText({ done, left }: Moved, to: List, copy: boolean): string {
+  return [...(done.length ? [`${copy ? 'Copied' : 'Moved'} ${done.length} to ${to.name}.`] : []),
     ...(left.length ? [`${some(left)} changed on both lists after a move was interrupted. Look at both before you move ${them(left.length)} again.`] : [])].join(' ');
 }
 /** Take a move, a copy or a delete back, and what to say about it. A delete: from and to are the same list. again: Undo can be tried again. ids: what is back. stay: this has to be read. */

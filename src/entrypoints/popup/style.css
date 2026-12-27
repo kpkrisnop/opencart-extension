@@ -13,8 +13,8 @@ body { display: flex; flex-direction: column; width: 380px; min-height: 340px; }
 #band .list-btn { width: 100%; height: 38px; padding: 0 10px 0 16px; }
 #band .list-btn b { flex: 1; text-align: left; }
 #band .list-menu { width: 100%; max-width: none; }
-.many :is(.saves > .primary, [data-testid=dup-save]):not(:disabled) { background-color: var(--lc); color: var(--on-list); }
-.many :is(.saves > .primary, [data-testid=dup-save]):hover:not(:disabled) { background-color: color-mix(in srgb, var(--lc) 85%, #000); }
+.many .saves > .primary:not(:disabled) { background-color: var(--lc); color: var(--on-list); }
+.many .saves > .primary:hover:not(:disabled) { background-color: color-mix(in srgb, var(--lc) 85%, #000); }
 /* The whole name, also a long one: this button says where the item goes. */
 .many .saves > .primary { padding: 6px 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
 main { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px 0; }
@@ -114,26 +114,11 @@ input[type=number]::-webkit-inner-spin-button { appearance: none; }
 .num { font-size: 16px; font-weight: 700; font-stretch: 75%; }
 .rows .ask { display: grid; gap: 4px; margin-top: 4px; }
 .rows .ask .field { --control: 32px; width: 84px; border: 2px solid var(--ink); }
-
-/* A page of orders: what is not recorded yet, and what is, folded. */
-.orders .rows { margin-bottom: 0; }
-.done { margin: 0 -16px; }
-.done summary { display: flex; align-items: center; gap: 6px; padding: 9px 16px; font-weight: 600; list-style: none; }
-.done summary::-webkit-details-marker { display: none; }
-.done summary .ic { rotate: -90deg; }
-.done[open] summary .ic { rotate: 0deg; }
-.done summary:focus-visible { outline-offset: -3px; }
-.done .rows { margin: 0; }
-.done li { grid-template-columns: 48px minmax(0, 1fr) 84px; padding-left: 44px; }
-.done .name { color: var(--mute); }
-/* Recorded and sorted once, but the line was not found: in view, because only the person can say what to do. */
-.lost { margin: 0 -16px; padding-top: 6px; }
-.lost > b { display: block; padding: 0 16px 8px; }
-.lost .rows { margin: 0; }
-.lost li { grid-template-columns: 48px minmax(0, 1fr) 84px; }
-:is(.lost, .done) .state { color: var(--ink); }
-.about .btn { --control: 32px; margin-top: 6px; padding: 0 12px; font-size: 13px; }
-.only-rows > :is(.own, .more) { display: none; }
+/* A page of orders: how many can be corrected, and what was saved before says so. */
+.times { display: flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 700; }
+.times .field { --control: 30px; width: 56px; padding: 0 6px; font-weight: 700; text-align: right; }
+.times .field:is(:placeholder-shown, :invalid) { border: 2px solid var(--ink); }
+.before { width: fit-content; margin-top: 3px; padding: 0 6px; border: 1px solid var(--ink); font-size: 13px; font-weight: 700; }
 
 /* Save, and the answer to it, stay in reach however long the form is. */
 .actions { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 2px; margin: auto -16px 0; padding: 10px 16px 6px; border-top: 1px solid var(--line); background: var(--row); }
@@ -151,9 +136,6 @@ input[type=number]::-webkit-inner-spin-button { appearance: none; }
 .told .lists { position: static; margin: 0 0 8px 10px; } /* its menu goes from edge to edge of the row, never past it */
 .told .list-menu { width: 100%; max-width: none; }
 .told .ok { align-self: center; }
-.told .sort-now { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-weight: 600; }
-.told .sort-now .btn { --control: 34px; border-color: var(--ink); }
-.told [role=status]:empty + .sort-now { grid-column: 1 / -1; justify-content: space-between; }
 .told :has(> .undo) { display: grid; grid-template-columns: auto auto auto; justify-content: start; align-items: center; }
 .told .undo { padding: 0 9px; }
 .ok { font-weight: 700; }
@@ -162,18 +144,4 @@ input[type=number]::-webkit-inner-spin-button { appearance: none; }
 :is(.ok, .err)::before { display: inline-block; width: 20px; margin-right: 8px; background: var(--ink); color: var(--on-ink); font-weight: 800; line-height: 20px; text-align: center; }
 .ok::before { content: "✓" / ""; }
 .err::before { content: "!" / ""; background: var(--red); color: var(--on-red); }
-/* While the question is open its own buttons save. */
-.actions:has(.dup) > :is(.saves, .ghost) { display: none; }
-.dup:focus { outline: 0; } /* it is not a control, only where Tab goes on from */
-.dup { display: grid; gap: 8px; padding: 3px; }
-.dup h2 { font-size: 22px; font-weight: 800; font-stretch: 62.5%; line-height: 1.15; }
-.answers { display: grid; gap: 6px; }
-.answers .btn { padding-block: 7px; white-space: normal; overflow-wrap: anywhere; } /* the whole result, also a long one */
-.dup .pick { align-items: start; }
-.dup .pick input { flex: none; }
-.dup fieldset { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-@media (prefers-reduced-motion: no-preference) {
-  [data-testid=status]:has(.dup) { animation: up .16s ease-out; }
-  @keyframes up { from { translate: 0 12px; } }
-}
 @media (prefers-reduced-motion: reduce) { .more summary .ic { transition: none; } }

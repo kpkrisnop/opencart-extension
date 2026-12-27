@@ -47,14 +47,19 @@ describe('variants follow the page, except what was typed', () => {
 
 describe('cart rows keep their tick and typed quantity', () => {
   const row = (productId: string, v = '') => ex({ productId, variants: v ? [{ name: null, value: v }] : [] });
+  const yes = () => true;
   const A = { ticked: false, qty: '3' }, B = { ticked: true, qty: '' };
   it('when a row above goes away, or the order changes', () => {
-    expect(followCart([row('1', 'S'), row('1', 'M')], [B, A], [row('1', 'M')], true)).toEqual([A]);
-    expect(followCart([row('1'), row('2')], [A, B], [row('2'), row('1')], true)).toEqual([B, A]);
+    expect(followCart([row('1', 'S'), row('1', 'M')], [B, A], [row('1', 'M')], yes)).toEqual([A]);
+    expect(followCart([row('1'), row('2')], [A, B], [row('2'), row('1')], yes)).toEqual([B, A]);
   });
   it('when the choice of a row changes, but not when two rows could be meant', () => {
-    expect(followCart([row('1', 'S')], [A], [row('1', 'M')], true)).toEqual([A]);
-    expect(followCart([row('1', 'S'), row('1', 'M')], [A, B], [row('1', 'L')], true)).toEqual([{ ticked: true, qty: '' }]);
+    expect(followCart([row('1', 'S')], [A], [row('1', 'M')], yes)).toEqual([A]);
+    expect(followCart([row('1', 'S'), row('1', 'M')], [A, B], [row('1', 'L')], yes)).toEqual([{ ticked: true, qty: '' }]);
   });
-  it('a new row follows "select all"', () => expect(followCart([], [], [row('1')], false)).toEqual([{ ticked: false, qty: '' }]));
+  it('orders: by order, name and choice, also when a read comes without ids; a new row says itself whether it is ticked', () => {
+    const buy = (orderId: string, name: string, productId: string | null = null) => ex({ orderId, name, productId });
+    expect(followCart([buy('1', 'Pump', '7'), buy('2', 'Pump', '7')], [A, B], [buy('2', 'Pump'), buy('1', 'Pump'), buy('3', 'Pump', '7')], (e) => e.orderId !== '3', true)).toEqual([B, A, { ticked: false, qty: '' }]);
+  });
+  it('a new row follows "select all"', () => expect(followCart([], [], [row('1')], () => false)).toEqual([{ ticked: false, qty: '' }]));
 });

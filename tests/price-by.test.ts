@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyExtracted } from '../src/lib/extracted';
-import { mergeItem, toItem } from '../src/lib/merge';
+import { toItem } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
 import { PROPERTIES } from '../src/sinks/rows';
 import { cell, NotionSim, plain } from './notion-sim';
-import { computer, go, line, updated, type Computer } from './sync-client';
+import { computer, go, line, seenAgain, updated, type Computer } from './sync-client';
 
 // Who saw the price: the name must always belong to the price beside it. docs/price-by-gallery-brief.md.
 
@@ -21,7 +21,7 @@ const minutes = (n: number) => vi.setSystemTime(Date.now() + n * 60_000);
 const capture = (price: number | null, addedBy = '', id = '1'): Item => ({ ...toItem({ ...emptyExtracted(), name: 'Item ' + id, price, currency: 'THB', productId: id, qty: 1 }, { site: 's.test', capturedFrom: 'item', adapterVersion: null, addedBy }), id });
 const named = (price: number, who: string, id = '1') => line(id, { price, ...(who && { priceBy: who }), priceHistory: [{ price, currency: 'THB', at: new Date().toISOString(), ...(who && { by: who }) }] });
 /** Someone saves the product again on this computer. Returns the sync. */
-const see = async (c: Computer, price: number | null, who = '', id = '1') => c.save(mergeItem((await c.item(id))!, capture(price, who, id), 'replace'));
+const see = async (c: Computer, price: number | null, who = '', id = '1') => c.save(seenAgain((await c.item(id))!, price, who));
 const page = () => notion.of('1')[0]!;
 const shown = () => [page().properties.Price.number, plain(page().properties[BY])];
 const hand = (cells: Record<string, any>) => notion.edit(page().id, cells);
@@ -46,26 +46,11 @@ async function settle(...all: Computer[]) {
 }
 
 describe('saving', () => {
-  const again = (old: Item, fresh: Item) => { const it = mergeItem(old, fresh, 'replace'); return [it.price, it.priceBy, it.priceHistory.map((p) => [p.price, p.by])]; };
   it('a new line has the name with its price, and no name without a price', () => {
     expect(capture(100, 'Som')).toMatchObject({ priceBy: 'Som', priceHistory: [{ price: 100, by: 'Som' }] });
     expect(capture(null, 'Som')).not.toHaveProperty('priceBy');
     expect(capture(100)).not.toHaveProperty('priceBy');
     expect(capture(100).priceHistory[0]).not.toHaveProperty('by');
-  });
-  it('saved again: the new price has the new name, or none', () => {
-    const old = capture(100, 'Som');
-    expect(again(old, capture(80, 'Dad'))).toEqual([80, 'Dad', [[100, 'Som'], [80, 'Dad']]]);
-    expect(again(old, capture(80))).toEqual([80, undefined, [[100, 'Som'], [80, undefined]]]);
-    expect(again(old, capture(100))).toEqual([100, undefined, [[100, 'Som']]]);
-  });
-  it('another person seeing the same price is a point of its own; the same person within an hour is not', () => {
-    const old = capture(100, 'Som');
-    expect(again(old, capture(100, 'Dad'))).toEqual([100, 'Dad', [[100, 'Som'], [100, 'Dad']]]);
-    expect(again(old, capture(100, 'Som'))).toEqual([100, 'Som', [[100, 'Som']]]);
-  });
-  it('a save that found no price keeps the price and its name', () => {
-    expect(again(capture(100, 'Som'), capture(null, 'Dad'))).toEqual([100, 'Som', [[100, 'Som']]]);
   });
 });
 
@@ -87,7 +72,7 @@ describe('two computers', () => {
   it('the same price seen by someone else sends only the name', async () => {
     const [a, b] = await pair();
     notion.calls.length = 0;
-    const saved = mergeItem((await a.item('1'))!, capture(100, 'Dad'), 'replace');
+    const saved = seenAgain((await a.item('1'))!, 100, 'Dad');
     await a.edit('1', { priceBy: saved.priceBy, priceHistory: saved.priceHistory });
     await go(a.open());
     expect(writes().map((c) => Object.keys(c.body.properties))).toEqual([[BY]]);

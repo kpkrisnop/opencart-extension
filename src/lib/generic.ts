@@ -1,4 +1,4 @@
-import { findJsonLd, getPath } from './engine';
+import { findJsonLd, getPath, jsonLdNodes } from './engine';
 import { cleanUrl } from './extract';
 import { parsePrice } from './transforms';
 import type { Extracted } from './extracted';
@@ -31,6 +31,40 @@ function sellerOf(p: any): string | null {
   const offers = [p.offers ?? []].flat().flatMap((o: any) => [o, ...[o?.offers ?? []].flat()]);
   const names = new Set(offers.flatMap((o: any) => [o?.seller ?? []].flat()).map((s: any) => str(typeof s === 'object' ? s?.name : s)).filter((s) => s && !/^https?:/i.test(s)));
   return names.size === 1 ? [...names][0]! : null;
+}
+
+const listed = (o: any) => parsePrice(str(getPath(o, 'price')) ?? str(getPath(o, 'lowPrice')) ?? '');
+const spec = (o: any) => [o?.priceSpecification ?? []].flat().find((s: any) => !/ListPrice|Strikethrough/i.test(String(s?.priceType)));
+const offerPrice = (o: any) => listed(o) ?? parsePrice(str(spec(o)?.price) ?? '');
+const offerCurrency = (o: any) => str(getPath(o, 'priceCurrency')) ?? str(spec(o)?.priceCurrency);
+/** The different prices of these offers. A range is two. */
+const pricesOf = (offers: any[]) => new Set(offers.flatMap((o) => { const low = offerPrice(o); return low === null ? [] : [low, Math.max(low, parsePrice(str(o.highPrice) ?? '') ?? 0)]; }));
+
+/** The product of this page (p, or another variant beside it) with its price. Shops list an offer for each variant. With different prices only the
+ *  one whose address is that of the page counts. several: the prices differ, so one from elsewhere on the page can be that of another variant. */
+function offerOf(doc: Document, p: any, url: string, canonical = url): { p: any; price: number | null; currency: string | null; link: string | null; several: boolean } {
+  const list = (v: any): any[] => [v ?? []].flat(Infinity), nodes = jsonLdNodes(doc), id = (v: any) => v?.['@id'] ?? v?.productGroupID;
+  const full = (u: string | null) => cleanUrl(absolute(u, url) ?? '').replace(/%\w\w/g, (x) => x.toUpperCase()), path = (u: string | null) => full(u).replace(/[?#].*$/s, '');
+  // A group holds its variants or only names them, or they name the group.
+  const groups = [...nodes.filter((n) => n.hasVariant || /ProductGroup/i.test(String(n['@type']))), ...list(p?.isVariantOf).filter(Boolean)];
+  const variantsOf = (g: any) => [...list(g.hasVariant).map((v) => (v?.offers ? v : nodes.find((n) => n.offers && id(n) && id(n) === id(v)) ?? v)), ...nodes.filter((n) => id(g) && (list(n.isVariantOf).some((v) => id(v) === id(g)) || (n.inProductGroupWithID && n.inProductGroupWithID === g.productGroupID)))];
+  const offersOf = (v: any) => list(v?.offers)
+    .flatMap((o) => (list(o?.offers).some((x) => offerPrice(x) !== null) ? list(o.offers) : [o])) // an AggregateOffer
+    .map((o) => ({ ...o, url: str(o?.url) ?? str(v.url), of: v }));
+  // Other products of the shop can stand on the page too: a group is that of the page when it holds p, or has the address of the page.
+  const group = groups.find((g) => {
+    const held = variantsOf(g), links = [str(g.url), ...held.flatMap(offersOf).map((o) => o.url)].filter(Boolean);
+    return g === p || held.some((v) => v === p || (id(v) && id(v) === id(p))) || links.some((u) => [path(url), path(canonical)].includes(path(u))) || (!p && !links.length);
+  });
+  const variants = group ? variantsOf(group) : [], offers = [p, ...variants].flatMap(offersOf);
+  const fit = offers.filter((o) => o.url && full(o.url) === full(url)), all = pricesOf(offers).size;
+  const several = all > 1 || (all === 1 && fit.length > 0 && !pricesOf(fit).size);
+  const offer = !several ? [...fit, ...offers].find((o) => listed(o) !== null) ?? offers[0] : pricesOf(fit).size === 1 ? fit.find((o) => offerPrice(o) !== null) : undefined;
+  const currencies = [...new Set(offers.map(offerCurrency))];
+  return {
+    p: fit.includes(offer) && !p?.hasVariant && (variants.includes(p) || offersOf(p).some((o) => o.url)) ? offer.of : p, // name, number and picture must not be those of another variant
+    price: several ? offerPrice(offer) : listed(offer), currency: offer ? offerCurrency(offer) : currencies.length === 1 ? currencies[0]! : null, link: offer?.url ?? null, several,
+  };
 }
 
 /** "productQty-input" -> "product qty input": attribute words that a \b pattern can match. */
@@ -293,19 +327,18 @@ export function genericExtract(doc: Document, url: string): Partial<Extracted> {
   set('url', pageLink(absolute(doc.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null, url)));
 
   // 1. JSON-LD
-  const p = findJsonLd(doc, 'Product');
+  const { p, price, currency, link, several } = offerOf(doc, findJsonLd(doc, 'Product'), url, out.url ?? url);
+  set('price', price); // several and none fits: stays empty, and the popup asks
+  set('currency', currency);
   if (p) {
-    const offer = Array.isArray(p.offers) ? p.offers[0] : p.offers;
     set('name', str(p.name));
-    set('price', parsePrice(str(getPath(offer, 'price')) ?? str(getPath(offer, 'lowPrice')) ?? ''));
-    set('currency', str(getPath(offer, 'priceCurrency')));
     const imgs = ([] as any[]).concat(p.image ?? []).map(str).filter((x): x is string => !!x).map((u) => absolute(u, url)!).filter(Boolean);
     if (imgs.length) { set('images', imgs); set('image', imgs[0]); }
     set('sku', str(p.sku));
     set('productId', str(p.sku) ?? str(p.productID) ?? str(p.mpn));
     set('seller', sellerOf(p));
     set('description', str(p.description));
-    set('url', absolute(str(p.url) ?? str(getPath(offer, 'url')), url));
+    set('url', absolute(str(p.url) ?? link, url));
   }
 
   // 2. Microdata
@@ -321,7 +354,7 @@ export function genericExtract(doc: Document, url: string): Partial<Extracted> {
       return el ? str(el.getAttribute('content') ?? link ?? el.textContent) : null;
     };
     set('name', prop('name'));
-    set('price', parsePrice(prop('price') ?? ''));
+    if (!several) set('price', parsePrice(prop('price') ?? ''));
     set('currency', prop('priceCurrency'));
     const img = absolute(prop('image'), url);
     if (img) { set('image', img); set('images', [img]); }
@@ -331,7 +364,7 @@ export function genericExtract(doc: Document, url: string): Partial<Extracted> {
 
   // 3. Open Graph / product meta
   set('name', meta(doc, 'og:title', 'twitter:title'));
-  set('price', parsePrice(meta(doc, 'product:price:amount', 'og:price:amount') ?? ''));
+  if (!several) set('price', parsePrice(meta(doc, 'product:price:amount', 'og:price:amount') ?? ''));
   set('currency', meta(doc, 'product:price:currency', 'og:price:currency'));
   const ogImg = absolute(meta(doc, 'og:image', 'twitter:image'), url);
   if (ogImg) { set('image', ogImg); set('images', [ogImg]); }

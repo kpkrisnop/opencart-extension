@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HINTS } from '../src/ui/hint-text';
 
-const all = Object.entries(HINTS), code = ['src/ui/to-sort.ts', 'src/entrypoints/popup/main.ts'].map((f) => readFileSync(f, 'utf8')).join('\n');
+const all = Object.entries(HINTS), code = readFileSync('src/entrypoints/popup/main.ts', 'utf8');
 
 describe('the texts of the hints', () => {
   it('are one or two short sentences, with straight quotes and no dashes as punctuation (DESIGN.md)', () => {
@@ -14,6 +14,6 @@ describe('the texts of the hints', () => {
     }
   });
   it('are all in use', () => {
-    for (const [id] of all) expect(code.includes(`'${id}'`) || (id.startsWith('undo-') && code.includes('`undo-${state}`')), id).toBe(true);
+    for (const [id] of all) expect(code).toContain(`'${id}'`);
   });
 });

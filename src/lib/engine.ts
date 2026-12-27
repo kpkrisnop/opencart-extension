@@ -205,13 +205,16 @@ const hostOf = (url: string, base?: string) => { try { return new URL(url, base)
 /** The page is on the shop's domain or a subdomain of it. */
 export const onSite = (site: string, url: string) => { const h = hostOf(url); return h === site || h.endsWith('.' + site); };
 
+const ADDRESS: FieldName[] = ['image', 'images', 'url'];
 /** Pictures load by themselves, so an address built by the adapter could carry page data to any computer. An address therefore stays on
- *  the shop's own domain or on a host that stood in the value itself. */
-function foreign(field: FieldName, v: string, raw: string | string[], ctx: Ctx): boolean {
-  if (field !== 'image' && field !== 'images' && field !== 'url') return false;
-  const host = hostOf(v, ctx.url);
-  if (!host || onSite(ctx.site ?? hostOf(ctx.url), new URL(v, ctx.url).href)) return false;
-  return ![raw].flat().some((r) => [...r.matchAll(/\/\/([^/?#\s:"']+)/g)].some((m) => m[1]!.toLowerCase() === host));
+ *  the shop's own domain or on a host that stood in a value itself. Always the whole address, or null: "https:host" means a path of the shop
+ *  here, but another host in the popup. */
+function address(src: Source, v: string, raw: string | string[], ctx: Ctx): string | null {
+  const full = resolveUrl(v, ctx.url), host = hostOf(full);
+  if (!/^https?:\/\//.test(full) || !host) return null;
+  // The values as the page has them: what "join" puts between them is the adapter's.
+  const values = src.from === 'page-data' ? src.keys!.map((k) => String(ctx.data?.[k] ?? '')) : [raw].flat();
+  return onSite(ctx.site ?? hostOf(ctx.url), full) || values.some((r) => [...r.matchAll(/\/\/([^/?#\s:"']+)/g)].some((m) => m[1]!.toLowerCase() === host)) ? full : null;
 }
 
 /** First source that yields a non-empty value wins. "variants" gives a list, "specs" an object. */
@@ -229,17 +232,27 @@ export function readField(field: FieldName, sources: Source[], ctx: Ctx): string
     const raw = readSource(src, ctx);
     if (raw === null) continue;
     if (Array.isArray(raw)) {
-      const vals = raw.map((v) => finish(src, v, ctx)).filter((v) => v && !foreign(field, v, raw, ctx));
+      const vals = raw.map((v) => finish(src, v, ctx)).filter(Boolean);
+      if (field === 'images') {
+        const whole = vals.flatMap((v) => address(src, v, raw, ctx) ?? []);
+        if (whole.length) return whole;
+        continue;
+      }
       if (!vals.length) continue;
-      if (field === 'images') return vals;
       const joined = vals.join(src.join ?? ' / ');
+      if (ADDRESS.includes(field)) {
+        const whole = address(src, joined, raw, ctx); // only now: "join" can make another host
+        if (whole) return whole;
+        continue;
+      }
       if (!NUMERIC.includes(field)) return joined;
       const n = amount(src, joined, ctx);
       if (n !== null) return n;
       continue;
     }
-    const v = finish(src, raw, ctx);
-    if (!v || foreign(field, v, raw, ctx)) continue;
+    let v: string | null = finish(src, raw, ctx);
+    if (v && ADDRESS.includes(field)) v = address(src, v, raw, ctx);
+    if (!v) continue;
     if (NUMERIC.includes(field)) {
       const n = amount(src, v, ctx);
       if (n !== null) return n;

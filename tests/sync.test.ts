@@ -58,7 +58,7 @@ describe('a new computer', () => {
     expect(writes()).toEqual([]);
     expect(notion.rows()).toHaveLength(230);
   });
-  it('gets a complete item, and sees that the product is already on the list', async () => {
+  it('gets a complete item', async () => {
     const full = line('1', { id: 'uuid-1', productKey: '', productId: '99', name: 'Pipe', variants: [{ name: 'Size', value: 'M' }, { name: 'Color', value: 'Red' }], qty: 2.5, originalPrice: 150, sku: 'SKU-1', seller: 'Shop A',
       description: 'long\ntext', specs: { Weight: '1 kg', 'Inner: size': '2' }, tags: ['a', 'b'], notes: 'two\nlines', addedBy: 'Som', priceBy: 'Dad', status: 'bought', capturedFrom: 'cart' });
     const { productKey } = await import('../src/lib/merge');
@@ -70,9 +70,6 @@ describe('a new computer', () => {
     expect(full).toMatchObject(rest);
     expect(Object.keys(specs)).toHaveLength(2);
     expect(priceHistory.map((p) => p.price)).toEqual([100]);
-    await b.m.db.items.update('uuid-1', { status: 'want' });
-    const again = { ...full, id: 'other', status: 'want' as const };
-    expect((await b.m.saveItems([again])).duplicates).toHaveLength(1);
   });
   it('with items of its own keeps them, and sends those that Notion lacks', async () => {
     await pair(line('1'), line('2'));
@@ -111,6 +108,37 @@ it.each(['Name', 'Produkt'])('an empty database made by hand at the root of the 
   await go(a.open());
   expect(await a.items()).toEqual([]);
   expect(notion.rows()).toHaveLength(3);
+});
+
+describe('one answer is stored in one transaction', () => {
+  /** Another computer has filled Notion with 250 lines: three answers. */
+  const filled = async () => {
+    for (let i = 0; i < 250; i++) notion.addRow(ds, toProperties(line('n' + String(i).padStart(3, '0'))));
+    const a = await computer();
+    await a.connect(ds);
+    return a;
+  };
+  it('open pages read the whole list again a few times, not once for each row', async () => {
+    const a = await filled(), db = a.m.db, making = 'notionCreating:' + ds + ':n001';
+    a.stored.set(making, { at: new Date().toISOString(), keys: {} }); // made here, and the answer was lost
+    let writes = 0;
+    const run = db.transaction.bind(db) as any;
+    db.transaction = ((...args: any[]) => { if (args[0] === 'rw') writes++; return run(...args); }) as any;
+    await go(a.open());
+    expect(await a.items()).toHaveLength(250);
+    expect(await db.rows.count()).toBe(250);
+    expect(await a.waiting()).toEqual([]);
+    expect(writes).toBeLessThan(10);
+    expect(a.stored.has(making)).toBe(false);
+  });
+  it('a row that cannot be stored is named, and the other 249 are there', async () => {
+    const a = await filled();
+    a.m.db.items.hook('creating', (id) => { if (id === 'n042') throw new Error('odd row'); });
+    await go(a.open());
+    expect(await a.items()).toHaveLength(249);
+    expect(await a.item('n042')).toBeUndefined();
+    expect((await a.state()).failed).toEqual([{ id: 'n042', name: '', error: expect.stringContaining('odd row') }]);
+  });
 });
 
 describe('edits on two computers', () => {

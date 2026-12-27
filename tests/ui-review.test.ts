@@ -9,7 +9,6 @@ import { toItem } from '../src/lib/merge';
 import { openItems, pageStart, watchTabsForOverlay } from '../src/lib/open-tabs';
 import type { Item } from '../src/lib/schema';
 import { mountApp } from '../src/ui/app';
-import { saveWith } from './answers';
 import { priceChange } from '../src/ui/logic';
 
 const db = dbOf(MAIN);
@@ -43,7 +42,7 @@ describe('list page', () => {
     q('row-name', row('a')).click();
     q('edit-notes').value = 'measure the shelf first';
     q('edit-notes').focus();
-    await saveItems([mk('c')], {}, db);
+    await saveItems([mk('c')], db);
     await until(() => rows().length === 3);
     expect(q('edit-notes').value).toBe('measure the shelf first');
     expect(document.activeElement).toBe(q('edit-notes'));
@@ -60,11 +59,11 @@ describe('list page', () => {
     await start([mk('a', { tags: ['x'] })]);
     q('row-name', row('a')).click();
     q('edit-notes').value = 'note';
-    await saveWith([mk('a', { qty: 5, capturedFrom: 'cart' })], 'update', db); // a cart save while the editor is open
+    await db.items.update('a', { qty: 5, tags: ['x', 'new'] }); // another window, while the editor is open
     await until(() => row('a').textContent!.includes('×5'));
     q('edit-save').click();
     await until(async () => (await db.items.get('a'))!.notes === 'note');
-    expect(await db.items.get('a')).toMatchObject({ qty: 5, status: 'in-cart', tags: ['x'] });
+    expect(await db.items.get('a')).toMatchObject({ qty: 5, tags: ['x', 'new'] });
   });
 
   it('an empty or invalid quantity is refused, not saved as 1', async () => {
@@ -91,12 +90,12 @@ describe('list page', () => {
     expect(await db.items.count()).toBe(0);
   });
 
-  it('a save from the popup during a bulk edit is not overwritten', async () => {
+  it('a change from another window during a bulk edit is not overwritten', async () => {
     await start([mk('a')]);
     q('row-check', row('a')).click();
     q('bulk-tag').value = 'desk';
     q('bulk-add-tag').click();
-    await saveWith([mk('a', { price: 7 })], 'replace', db);
+    await db.items.update('a', { price: 7 });
     await until(async () => (await db.items.get('a'))!.tags.includes('desk'));
     await tick();
     expect(await db.items.get('a')).toMatchObject({ price: 7, tags: ['desk'] });
@@ -114,7 +113,7 @@ describe('list page', () => {
     await start([mk('a')]);
     q('row-check', row('a')).click();
     q('bulk-tag').value = 'desk, gift';
-    await saveItems([mk('b')], {}, db);
+    await saveItems([mk('b')], db);
     await until(() => rows().length === 2);
     expect(q('bulk-tag').value).toBe('desk, gift');
     q('bulk-add-tag').click();

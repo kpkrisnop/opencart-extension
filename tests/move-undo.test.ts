@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListId } from '../src/lib/lists';
-import { combine, sameInfo } from '../src/lib/merge';
 import type { Item } from '../src/lib/schema';
 import { PROPERTIES } from '../src/sinks/rows';
 import { cell, NotionSim, plain } from './notion-sim';
 import { computer, full, go, stopAt, turns, type Computer } from './sync-client';
 
-// Combining equal lines on a move or copy, and Undo. What can go wrong, and where it is tested:
-//  - the worker stops at any step of a move or an undo: a quantity is never lost, added twice or taken off twice ("stopped at any step")
+// Moves and copies to a list that has an equal line, which stays apart, and Undo. What can go wrong, and where it is tested:
+//  - the worker stops at any step of a move or an undo: a line is never lost and never there twice ("stopped at any step")
 //  - the item is edited on the source, on the target or on both before the move goes on ("then ...")
-//  - two items go into one line, and one of them has to come out again ("two into one line")
+//  - OpenCart up to 1.9.0 had put an item into a line that was there ("put together by 1.9.0")
 //  - the line on the target is changed, deleted or moved on before Undo ("changed meanwhile")
 //  - a sync runs at any moment of a move or an undo, also with a row that is being made or deleted ("while a pass runs")
 //  - Undo after the rows of both sides reached Notion ("after the rows reached Notion")
@@ -41,73 +40,31 @@ const theirs = (o: Partial<Item> = {}) => full('t', { ...full('1'), id: 't', qty
 const same = (it: Item) => ({ ...it, updatedAt: '' });
 const rows = (ds: string) => notion.rows(ds).map((p) => { const x = notion.show(p).properties; return [plain(x['Item ID']), x.Qty.number]; }).sort();
 
-describe('equal lines', () => {
-  it('are those that look the same: product, shop, variants, prices, currency, status, project, tags, notes, name, store and SKU', () => {
-    const a = full('1');
-    expect(sameInfo(a, theirs())).toBe(true);
-    const other: Partial<Item>[] = [{ productKey: 'x' }, { variants: [{ name: null, value: 'Blue' }] }, { variants: [] }, { price: 99 }, { price: null }, { currency: 'USD' }, { currency: null }, { status: 'want' }, { status: 'bought' }, { project: null }, { project: 'Q' }, { tags: ['t1'] }, { tags: [] }, { notes: '' }, { notes: 'mine too' }, { name: 'Lamp for the hall' }, { seller: 'Shop B' }, { sku: 'S2' }, { originalPrice: 500 }, { orders: [{ id: 'A', qty: 1 }] }];
-    for (const o of other) expect(sameInfo(a, theirs(o)), JSON.stringify(o)).toBe(false);
-    expect(sameInfo({ ...a, seller: 'Shop A', sku: null }, theirs({ seller: ' Shop A ', sku: '', name: a.name + ' ', url: 'https://x.test/1?from=mail' }))).toBe(true); // one product has several links
-    expect(sameInfo({ ...a, productId: 'unknown' }, theirs({ productId: 'unknown' }))).toBe(false); // two products of the shop can both have no id
-  });
-  it('combined: the quantity, the prices without repeats, and the earliest date with its name', () => {
-    const now = '2026-12-23T00:00:00.000Z', c = combine(theirs(), full('1'), true, now);
-    expect(c).toEqual({ ...theirs(), qty: 6, updatedAt: now, priceHistory: [theirs().priceHistory[0], ...full('1').priceHistory] });
-    expect(combine(full('1'), theirs(), true, now)).toMatchObject({ id: '1', qty: 6, createdAt: theirs().createdAt, addedBy: 'Dad', priceBy: 'Som' });
-    expect(combine(theirs({ qty: 0.1 }), full('1', { qty: 0.2 }), true, now).qty).toBe(0.3);
-    const again = combine(c, full('1'), false, 'later');
-    expect(again).toBe(c); // a copy of what is there changes nothing at all
-  });
-});
-
-describe('move and copy with a line that is there', () => {
-  it('a move adds the quantity; what does not match, and an unknown quantity, comes as a line of its own', async () => {
+describe('move and copy to a list that has an equal line', () => {
+  it('a move: every item is a line of its own, and the lines that were there do not change', async () => {
     const { c, a, b, A, B } = await two();
-    await A.save(full('1'), full('2'), full('3', { qty: 0 }), full('4')); await B.save(theirs(), full('z2', { ...full('2'), id: 'z2', notes: 'other' }), full('z3', { ...full('3'), id: 'z3', qty: 5 }));
-    const r = await c.m.moveItems(a, b, ['1', '2', '3', '4']);
-    expect([r.done.length, r.combined, await A.items()]).toEqual([4, 1, []]);
-    expect((await B.items()).map((i) => [i.name, i.qty, i.notes.trim()]).sort()).toEqual([['Item 1', 6, 'mine'], ['Item 2', 4, 'mine'], ['Item 2', 4, 'other'], ['Item 3', 0, 'mine'], ['Item 3', 5, 'mine'], ['Item 4', 4, 'mine']]);
+    await A.save(full('1'), full('1b', { ...full('1'), id: '1b', qty: 1 })); await B.save(theirs());
+    const r = await c.m.moveItems(a, b, ['1', '1b']);
+    expect([r.done.length, await A.items(), await B.item('t')]).toEqual([2, [], theirs()]);
+    expect((await B.items()).filter((i) => i.id !== 't').map((i) => [i.qty, i.createdAt]).sort()).toEqual([[1, full('1').createdAt], [4, full('1').createdAt]]);
   });
-  it('a copy leaves the quantity, also the third time', async () => {
+  it('a copy makes a line every time', async () => {
     const { c, a, b, A, B } = await two();
     await A.save(full('1')); await B.save(theirs());
-    for (let i = 0; i < 3; i++) expect((await c.m.moveItems(a, b, ['1'], { copy: true })).combined).toBe(1);
-    expect((await B.items()).map((i) => [i.id, i.qty, i.priceHistory.length])).toEqual([['t', 2, 3]]);
-    expect(await A.items()).toEqual([full('1')]);
-  });
-  it('lines that are double on one list stay two, but both go into a line of the other', async () => {
-    const { c, a, b, A, B } = await two(), twin = full('1b', { ...full('1'), id: '1b', qty: 1 });
-    await A.save(full('1'), twin);
-    expect((await c.m.moveItems(a, b, ['1', '1b'])).combined).toBe(0);
-    expect((await B.items()).map((i) => i.qty).sort()).toEqual([1, 4]);
-    await c.m.moveItems(b, a, (await B.items()).map((i) => i.id));
-    await B.save(theirs());
-    const r = await c.m.moveItems(a, b, (await A.items()).map((i) => i.id));
-    expect([r.combined, (await B.items()).map((i) => [i.id, i.qty])]).toEqual([2, [['t', 7]]]);
-    // And back again, one after the other.
-    const u = await c.m.undoMove(a, b, r.by);
-    expect([u.done.length, u.combined, (await A.items()).map((i) => i.qty).sort(), (await B.items()).map(same)]).toEqual([2, 2, [1, 4], [same(theirs())]]);
-  });
-  it('the target is read from Notion first when something could be combined, also from the popup: "bought" there gets nothing added', async () => {
-    const { c, a, b, A, B, dsB } = await two(true);
-    await go((await B.save(theirs({ status: 'want' })))());
-    notion.edit(notion.rows(dsB)[0]!.id, { Status: cell.select('bought') });
-    await A.save(full('1', { status: 'want' }));
-    minutes(1);
-    const r = await go(c.m.runOrder({ from: a, to: b, ids: ['1'], fresh: true }));
-    expect(r.moved!.combined).toBe(0);
-    expect((await B.items()).map((i) => [i.status, i.qty]).sort()).toEqual([['bought', 2], ['want', 4]]);
+    for (let i = 0; i < 3; i++) await c.m.moveItems(a, b, ['1'], { copy: true });
+    expect((await B.items()).map((i) => i.qty).sort()).toEqual([2, 4, 4, 4]);
+    expect([await A.items(), await B.item('t')]).toEqual([[full('1')], theirs()]);
   });
 });
 
 describe('stopped at any step of a move', () => {
   const then: [string, (x: Awaited<ReturnType<typeof two>>) => Promise<unknown>, (lines: string[][]) => void][] = [
-    ['nothing', async () => {}, (l) => expect(l).toEqual([['Item 1', '6', 'mine'], ['Item 2', '4', 'mine']])],
-    ['another quantity on the source', async ({ A }) => (await A.item('1')) && A.edit('1', { qty: 5 }), (l) => expect(['6', '7']).toContain(l[0]![1])],
-    ['another note on the source', async ({ A }) => (await A.item('1')) && A.edit('1', { notes: 'later' }), (l) => { if (l.length === 3) expect(l).toEqual([['Item 1', '2', 'mine'], ['Item 1', '4', 'later'], ['Item 2', '4', 'mine']]); else expect(l[0]).toEqual(['Item 1', '6', 'mine']); }],
-    ['another note on the target', async ({ B }) => B.edit('t', { notes: 'theirs' }), (l) => expect(l.filter(([n]) => n === 'Item 1').reduce((s, [, q]) => s + Number(q), 0)).toBe(6)],
+    ['nothing', async () => {}, (l) => expect(l).toEqual([['Item 1', '2', 'mine'], ['Item 1', '4', 'mine'], ['Item 2', '4', 'mine']])],
+    ['another quantity on the source', async ({ A }) => (await A.item('1')) && A.edit('1', { qty: 5 }), (l) => { expect(l.length).toBe(3); expect(['4', '5']).toContain(l[1]![1]); }],
+    ['another note on the source', async ({ A }) => (await A.item('1')) && A.edit('1', { notes: 'later' }), (l) => { expect(l.length).toBe(3); expect(['mine', 'later']).toContain(l[1]![2]); }],
+    ['another note on the target', async ({ B }) => B.edit('t', { notes: 'theirs' }), (l) => expect(l).toEqual([['Item 1', '2', 'theirs'], ['Item 1', '4', 'mine'], ['Item 2', '4', 'mine']])],
   ];
-  it.each(then)('then %s: the quantity is there once', async (_what, edit, check) => {
+  it.each(then)('then %s: every line is there once', async (_what, edit, check) => {
     const seen = new Set<string>();
     let ended = false;
     for (let n = 1; !ended; n++) {
@@ -118,7 +75,7 @@ describe('stopped at any step of a move', () => {
       await turns(); await vi.advanceTimersByTimeAsync(6000); await turns();
       back();
       await c.restart();
-      seen.add((await A.items()).length + '' + (await B.item('t'))!.qty);
+      seen.add((await A.items()).length + '' + (await B.items()).length);
       minutes(1);
       await edit(x);
       await go(c.m.resumeOrders());
@@ -128,7 +85,7 @@ describe('stopped at any step of a move', () => {
       c.m.closeAll();
       expect(n).toBeLessThan(80);
     }
-    expect([...seen].sort()).toEqual(['06', '22', '26']); // after, before and between the two writes
+    expect([...seen].sort()).toEqual(['03', '21', '23']); // after, before and between the two writes
   });
   /** The target is written, the source is not. */
   async function between(o: { c: Computer; a: ListId; b: ListId }, ids: string[]) {
@@ -138,33 +95,59 @@ describe('stopped at any step of a move', () => {
     await turns();
     await o.c.restart();
   }
-  it('two into one line, one of them edited: only that one comes out again', async () => {
+  it('one of two equal items edited: that one comes as it is now', async () => {
     const x = await two(), { c, a, b, A, B } = x;
     await A.save(full('1'), full('1b', { ...full('1'), id: '1b', qty: 1 })); await B.save(theirs());
     await between(x, ['1', '1b']);
-    expect((await B.item('t'))!.qty).toBe(7);
+    expect((await B.items()).length).toBe(3);
     await A.edit('1', { notes: 'later' });
     const r = await c.m.moveItems(a, b, ['1', '1b'], { by: 'm' });
-    expect([r.left, r.done.length, r.combined, (await B.items()).map((i) => [i.qty, i.notes.trim()]).sort()]).toEqual([[], 2, 1, [[3, 'mine'], [4, 'later']]]);
-    // Undo is still right for both.
+    expect([r.left, r.done.length, (await B.items()).map((i) => [i.qty, i.notes.trim()]).sort()]).toEqual([[], 2, [[1, 'mine'], [2, 'mine'], [4, 'later']]]);
     const u = await c.m.undoMove(a, b, 'm');
     expect([u.left, (await A.items()).map((i) => [i.id, i.qty, i.notes]), (await B.items()).map((i) => i.qty)]).toEqual([[], [['1', 4, 'later'], ['1b', 1, 'mine']], [2]]);
   });
-  it('both edited, and there it is the quantity: said, and nothing is touched', async () => {
+  it('edited on both lists: said, and nothing is touched', async () => {
     const x = await two(), { c, a, b, A, B } = x;
-    await A.save(full('1')); await B.save(theirs());
+    await A.save(full('1'));
     await between(x, ['1']);
-    await A.edit('1', { qty: 5 }); await B.edit('t', { qty: 9 });
+    await A.edit('1', { qty: 5 }); await B.edit((await B.items())[0]!.id, { qty: 9 });
     const r = await c.m.moveItems(a, b, ['1']);
     expect([r.done, r.left.map((i) => i.id), (await A.items())[0]!.qty, (await B.items())[0]!.qty]).toEqual([[], ['1'], 5, 9]);
   });
-  it('the combined line was deleted there: the item comes as a new line', async () => {
+  it('the line was deleted there: the item comes as a new line', async () => {
     const x = await two(), { c, a, b, A, B } = x;
     await A.save(full('1')); await B.save(theirs());
     await between(x, ['1']);
-    await B.remove('t');
+    await B.remove((await B.items()).find((i) => i.id !== 't')!.id);
     await c.m.moveItems(a, b, ['1']);
-    expect([await A.items(), (await B.items()).map((i) => i.qty)]).toEqual([[], [4]]);
+    expect([await A.items(), (await B.items()).map((i) => i.qty).sort()]).toEqual([[], [2, 4]]);
+  });
+});
+
+describe('put together by 1.9.0', () => {
+  /** Its line on the target has the quantity already: the note that it wrote together with that. */
+  async function together(done: boolean) {
+    const x = await two(), { c, a, b, A, B } = x, was = full('1'), after = theirs({ qty: 6 });
+    if (!done) await A.save(was);
+    await B.save(after);
+    await c.db(b).deleted.put({ ds: 'moved:' + a, id: '1', arrival: { was, line: 't', before: theirs(), after, by: 'm', n: Date.now() * 1000, ...(done && { done: true as const }) } } as any);
+    return x;
+  }
+  it('a move that was cut off goes on, and the quantity is there once', async () => {
+    const { c, a, b, A, B } = await together(false);
+    expect((await c.m.moveItems(a, b, ['1'])).done).toEqual(['t']);
+    expect([await A.items(), (await B.items()).map((i) => i.qty)]).toEqual([[], [6]]);
+  });
+  it('the item was changed meanwhile: said, and nothing is touched', async () => {
+    const { c, a, b, A, B } = await together(false);
+    await A.edit('1', { notes: 'later' });
+    expect((await c.m.moveItems(a, b, ['1'])).left.map((i) => i.id)).toEqual(['1']);
+    expect([(await A.items()).length, (await B.items()).map((i) => i.qty)]).toEqual([1, [6]]);
+  });
+  it('Undo that was asked for right before the update takes the quantity out again', async () => {
+    const { c, a, b, A, B } = await together(true);
+    await c.m.undoMove(a, b, 'm');
+    expect([(await A.items()).map(same), (await B.items()).map(same)]).toEqual([[same(full('1'))], [same(theirs())]]);
   });
 });
 
@@ -174,17 +157,17 @@ describe('undo', () => {
     await A.save(full('1'), full('2')); await B.save(theirs());
     const before = [await A.items(), (await B.items()).map(same)];
     const r = await c.m.moveItems(a, b, ['1', '2']), u = await c.m.undoMove(a, b, r.by);
-    expect([u.done.sort(), u.combined, u.left]).toEqual([['1', '2'], 1, []]);
+    expect([u.done.sort(), u.left]).toEqual([['1', '2'], []]);
     expect([await A.items(), (await B.items()).map(same)]).toEqual(before);
     expect([await c.db(a).deleted.count(), await c.db(b).deleted.count()]).toEqual([0, 0]);
     expect((await c.m.undoMove(a, b, r.by)).done).toEqual([]); // the second click
     expect((await A.items()).length).toBe(2);
   });
-  it('a copy: the copy goes, the source is not touched, and a combined line gets its history back', async () => {
+  it('a copy: the copy goes, and neither the source nor the line that was there is touched', async () => {
     const { c, a, b, A, B } = await two();
     await A.save(full('1'), full('2')); await B.save(theirs());
     const r = await c.m.moveItems(a, b, ['1', '2'], { copy: true });
-    expect([(await B.items()).length, (await B.item('t'))!.priceHistory.length]).toEqual([2, 3]);
+    expect((await B.items()).length).toBe(3);
     await A.edit('1', { qty: 9 });
     await c.m.undoMove(a, b, r.by);
     expect([(await B.items()).map(same), (await A.items()).map((i) => i.qty)]).toEqual([[same(theirs())], [9, 4]]);
@@ -193,14 +176,14 @@ describe('undo', () => {
     const { c, a, b, A, B } = await two(true);
     await A.save(...['1', '2', '3', '4', '5'].map((n) => full(n))); await B.save(theirs());
     const r = await c.m.moveItems(a, b, ['1', '2', '3', '4', '5']), at = async (n: string) => (await B.items()).find((i) => i.name === 'Item ' + n)!.id;
-    await B.edit('t', { notes: 'later' });
+    await B.edit(r.done[0]!, { notes: 'later' });
     await B.edit(await at('2'), { status: 'bought' });
     await B.remove(await at('3'));
     await c.m.moveItems(b, a, [await at('4')]);
     const u = await c.m.undoMove(a, b, r.by);
     expect([u.done, u.left.map((i) => i.id).sort()]).toEqual([['5'], ['1', '2', '3', '4']]);
     expect((await A.items()).map((i) => i.name).sort()).toEqual(['Item 4', 'Item 5']);
-    expect((await B.items()).map((i) => [i.name, i.qty, i.status, i.notes]).sort()).toEqual([['Item 1', 6, 'in-cart', 'later'], ['Item 2', 4, 'bought', 'mine']]);
+    expect((await B.items()).map((i) => [i.name, i.qty, i.status, i.notes]).sort()).toEqual([['Item 1', 2, 'in-cart', ' mine\n'], ['Item 1', 4, 'in-cart', 'later'], ['Item 2', 4, 'bought', 'mine']]);
   });
   it('what only the sync wrote differently is no change', async () => {
     const { c, a, b, A, B } = await two(true);
@@ -277,7 +260,7 @@ describe('cut off in 1.7.0 at any step, then moved by 1.8.0', () => {
       const left = (await A.items()).length;
       if (left && (await B.items()).length === 2) arrived++;
       const r = await c.m.moveItems(a, b, ['1', '2']), on = await B.items();
-      expect([await A.items(), r.left, r.combined, sum(on, 'Item 1'), sum(on, 'Item 2')], at).toEqual([[], [], 0, [qty], [4]]);
+      expect([await A.items(), r.left, sum(on, 'Item 1'), sum(on, 'Item 2')], at).toEqual([[], [], [qty], [4]]);
       expect([...c.stored.keys()].filter((k) => k.startsWith('moving:')), at).toEqual([]);
       const u = await c.m.undoMove(a, b, r.by);
       expect([u.done.length, (await A.items()).length, (await B.items()).length], at).toEqual([left, left, 2 - left]);
@@ -325,14 +308,14 @@ describe('undo with both lists in Notion', () => {
     expect([await A.waiting(), await B.waiting()]).toEqual([[], []]);
     expect([rows(dsA), rows(dsB)]).toEqual([(await A.items()).map((i) => [i.id, i.qty]).sort(), (await B.items()).map((i) => [i.id, i.qty]).sort()]);
   };
-  it('after the rows reached Notion: the new row goes, the old item gets a row again, and the quantity is put right', async () => {
+  it('after the rows reached Notion: the new row goes, and the old item gets a row again', async () => {
     const x = await two(true), { c, a, b, A, B, dsA, dsB } = x;
     await go((await A.save(full('1'), full('2')))()); await go((await B.save(theirs()))());
     const before = (await A.items()).map(same);
     minutes(1);
     const r = await go(c.m.runOrder({ from: a, to: b, ids: ['1', '2'] }));
     await go(A.open()); await go(B.open());
-    expect([rows(dsA), rows(dsB).map(([, q]) => q).sort()]).toEqual([[], [4, 6]]);
+    expect([rows(dsA), rows(dsB).map(([, q]) => q).sort()]).toEqual([[], [2, 4, 4]]);
     const u = await go(c.m.runOrder({ from: a, to: b, ids: [], undo: r.moved!.by }));
     expect([u.moved!.done.length, u.moved!.left]).toEqual([2, []]);
     await settled(x);
@@ -365,9 +348,9 @@ describe('undo with both lists in Notion', () => {
       expect(rows(dsA)).toEqual([['0', 4], ['1', 9]]);
     }
   });
-  it.each([['alone', 'Status'], ['alone', 'Notes'], ['combined', 'Status'], ['combined', 'Notes'], ['combined', 'Qty']])('%s, and someone changed the %s there right before, which nobody has read yet: it stays', async (how, column) => {
+  it.each(['Status', 'Notes', 'Qty'])('someone changed the %s there right before, which nobody has read yet: it stays', async (column) => {
     const x = await two(true), { c, a, b, A, B, dsB } = x;
-    await go((await A.save(full('1')))()); if (how === 'combined') await go((await B.save(theirs()))());
+    await go((await A.save(full('1')))());
     const r = await go(c.m.runOrder({ from: a, to: b, ids: ['1'] }));
     await go(B.open()); await go(A.open());
     minutes(1);
@@ -378,35 +361,21 @@ describe('undo with both lists in Notion', () => {
     expect(await A.items()).toEqual([]);
     expect(await B.items()).toMatchObject([{ Status: { status: 'bought' }, Notes: { notes: 'paid by Dad' }, Qty: { qty: 10 } }[column]!]);
   });
-  it('offline it does not wait longer than a move, and what someone changed on a combined line comes later', async () => {
-    const x = await two(true), { c, a, b, A, B, dsB } = x;
-    await go((await A.save(full('1')))()); await go((await B.save(theirs()))());
-    const r = await go(c.m.runOrder({ from: a, to: b, ids: ['1'] }));
-    await go(B.open()); await go(A.open());
-    minutes(1);
-    notion.edit(notion.rows(dsB)[0]!.id, { Status: cell.select('bought'), Qty: cell.number(10) });
-    notion.before = () => new Promise(() => {});
-    const start = Date.now(), u = await go(c.m.runOrder({ from: a, to: b, ids: [], undo: r.moved!.by }));
-    expect([u.moved!.done, Date.now() - start < 7000]).toEqual([['1'], true]);
-    notion.before = undefined as any;
-    await c.restart();
-    await settled(x);
-    expect([(await A.items()).map((i) => i.qty), (await B.items()).map((i) => [i.status, i.qty])]).toEqual([[4], [['bought', 2]]]); // the quantity from before the move
-  });
-  it.each(['dropped', 'bought'])('offline, a line that only the move had made goes away with what someone changed on it, but not when it is "bought" (%s); the item is back as it was', async (status) => {
+  it('offline it does not wait longer than a move: the line goes away with what someone changed on it, and the item is back as it was', async () => {
     const x = await two(true), { c, a, b, A, B, dsB } = x;
     await go((await A.save(full('1')))());
     const before = (await A.items()).map(same), r = await go(c.m.runOrder({ from: a, to: b, ids: ['1'] }));
     await go(B.open()); await go(A.open());
     minutes(1);
-    notion.edit(notion.rows(dsB)[0]!.id, { Status: cell.select(status) });
+    notion.edit(notion.rows(dsB)[0]!.id, { Status: cell.select('bought') });
     notion.before = () => new Promise(() => {});
+    const start = Date.now();
     await go(c.m.runOrder({ from: a, to: b, ids: [], undo: r.moved!.by }));
+    expect(Date.now() - start).toBeLessThan(7000);
     notion.before = undefined as any;
     await c.restart();
     await settled(x);
-    expect((await A.items()).map(same)).toEqual(before);
-    expect([(await B.items()).map((i) => i.status), notion.rows(dsB).length]).toEqual(status === 'bought' ? [['bought'], 1] : [[], 0]);
+    expect([(await A.items()).map(same), await B.items(), notion.rows(dsB)]).toEqual([before, [], []]);
   });
   it.each(['the next sync works', 'the next one fails too', 'the worker stops right after Undo', 'the worker stops during Undo'])('a busy Notion refused the delete, and %s: an edit that was not sent yet is still one', async (then) => {
     for (let n = 1, ended = false; !ended; n++) {
@@ -436,9 +405,9 @@ describe('undo with both lists in Notion', () => {
       expect(n).toBeLessThan(80);
     }
   });
-  it('another person changed the combined line in Notion meanwhile: that stays, and it is said', async () => {
+  it('another person changed the line in Notion meanwhile: that stays, and it is said', async () => {
     const x = await two(true), { c, a, b, A, B, dsB } = x;
-    await go((await A.save(full('1')))()); await go((await B.save(theirs()))());
+    await go((await A.save(full('1')))());
     const r = await go(c.m.runOrder({ from: a, to: b, ids: ['1'] }));
     await go(B.open());
     minutes(1);

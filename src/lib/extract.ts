@@ -7,7 +7,7 @@ import type { PageDataAsk, PageDataRow } from './page-data';
 type Mode = 'item' | 'cart' | 'orders';
 
 export interface ExtractResult {
-  /** orders: a row whose product is not certain has productId null. Nothing is made up there, see purchases.ts. */
+  /** orders: a row whose product is not certain has productId null. Nothing is made up there. */
   mode: Mode;
   site: string;
   pageUrl: string;

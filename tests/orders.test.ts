@@ -1,54 +1,44 @@
-import { describe, expect, it, vi } from 'vitest';
-import { emptyExtracted } from '../src/lib/extracted';
-import { combine, mergeItem, toItem } from '../src/lib/merge';
-import type { Item } from '../src/lib/schema';
-import { PROPERTIES } from '../src/sinks/rows';
-import { cell, NotionSim } from './notion-sim';
-import { computer, full, go } from './sync-client';
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import type { ListId } from '../src/lib/lists';
+import { emptyExtracted, type Extracted } from '../src/lib/extracted';
+import { savedOn, type SavedOrder } from '../src/lib/orders';
+import { computer, line } from './sync-client';
 
-const LATER = '2026-12-10T00:00:00.000Z';
-let n = 0;
-const line = (o: Partial<Item> = {}): Item => ({ ...toItem({ ...emptyExtracted(), name: 'Lamp', price: 100, currency: 'THB', url: 'https://s.test/p/1', productId: '1', qty: 2, seller: 'Shop A' }, { site: 's.test', capturedFrom: 'cart', adapterVersion: null, addedBy: 'Nid', tags: ['desk'], project: 'P', notes: 'mine', now: '2026-12-01T00:00:00.000Z' }), id: 'L' + ++n, ...o });
+// Which rows of a page of orders were saved before. Invented orders of an invented shop.
+const L = 'one' as ListId;
+const row = (o: Partial<Extracted> = {}): Extracted => ({ ...emptyExtracted(), orderId: 'A1', name: 'Water pump', productId: '7', variants: [{ name: null, value: '12V' }], seller: 'Shop', qty: 1, ...o });
+const saved = (o: Partial<SavedOrder> = {}): SavedOrder => ({ list: L, site: 's.test', orderId: 'A1', name: 'Water pump', productId: '7', variants: [{ name: 'Voltage', value: '12V' }], seller: 'Shop', ...o });
+const marks = (rows: Extracted[], ...before: SavedOrder[]) => savedOn(rows, 's.test', before).map((l) => l.length > 0);
 
-describe('the orders of a line stay', () => {
-  const orders = [{ id: 'A', qty: 4 }];
-  it('when it is saved again from a page, and when equal lines are combined', () => {
-    expect(mergeItem(line({ orders }), line(), 'add').orders).toEqual(orders);
-    const other = [{ id: 'B', qty: 1 }];
-    expect(combine(line({ orders }), line({ orders: other }), true, LATER).orders).toEqual([...orders, ...other]);
-    expect(combine(line({ orders }), line({ orders }), true, LATER).orders).toEqual([...orders, ...orders]); // the quantities are added too
-    expect(combine(line({ orders }), line({ orders: [...orders, ...other] }), false, LATER).orders).toEqual([...orders, ...other]);
-    const l = line();
-    expect(combine(l, l, false, LATER)).toBe(l);
+describe('a row was saved before', () => {
+  it('when a line has the order number and the product', () => {
+    expect(marks([row(), row({ orderId: 'A2' }), row({ productId: '8' })], saved())).toEqual([true, false, false]);
+    expect(marks([row()], saved({ site: 'other.test' }))).toEqual([false]);
+    expect(marks([row()])).toEqual([false]);
   });
-  it('in a move, in a backup, and when a backup meets a line that lost them', async () => {
-    const c = await computer(), b = (await c.m.addList('B')).id;
-    await c.save(full('1', { status: 'bought', orders }));
-    await c.m.moveItems(c.m.MAIN, b, ['1']);
-    const [moved] = await c.on(b).items();
-    expect(moved!.orders).toEqual(orders);
-    const { orders: _, ...lost } = moved!;
-    for (const updatedAt of [moved!.updatedAt, LATER, '2026-01-01T00:00:00.000Z']) {
-      await c.save({ ...lost, updatedAt });
-      expect(await c.m.importItems(JSON.stringify([moved]))).toMatchObject({ updated: 1 });
-      expect(await c.item(moved!.id)).toMatchObject({ orders, status: 'bought' });
-      expect(await c.m.importItems(JSON.stringify([moved]))).toMatchObject({ unchanged: 1 });
-    }
-    // A newer file from another computer, which does not know the order.
-    await c.m.importItems(JSON.stringify([{ ...lost, notes: 'theirs', updatedAt: '2026-12-24T00:00:00.000Z' }]));
-    expect(await c.item(moved!.id)).toMatchObject({ orders, notes: 'theirs' });
+  it('the choice counts only when the order has the product more than once', () => {
+    const other = { variants: [{ name: null, value: '24V' }] };
+    expect(marks([row(other)], saved())).toEqual([true]);
+    expect(marks([row(), row(other)], saved())).toEqual([true, false]);
+    expect(marks([row(), row()], saved())).toEqual([true, true]);
   });
-  it('in a sync, also when someone edits the row in Notion', async () => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 21, 3, 0, 10), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    try {
-      const notion = new NotionSim(), ds = notion.addSource({ Name: { title: {} }, ...PROPERTIES }).id, c = await computer();
-      vi.stubGlobal('fetch', notion.fetch);
-      await c.connect(ds);
-      await go((await c.save(full('1', { status: 'bought', orders })))());
-      vi.setSystemTime(Date.now() + 5 * 60_000);
-      notion.edit(notion.of('1')[0]!.id, { Notes: cell.text('from Notion') });
-      await go(c.open());
-      expect(await c.item('1')).toMatchObject({ notes: 'from Notion', orders });
-    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  it('without an id on one of the two: by name, choice and store', () => {
+    expect(marks([row({ productId: null })], saved())).toEqual([true]);
+    expect(marks([row()], saved({ productId: null }))).toEqual([true]);
+    expect(marks([row({ productId: null, name: 'Air pump' }), row({ productId: null, variants: [] }), row({ productId: null, seller: 'Other' })], saved())).toEqual([false, false, false]);
   });
+  it('says each list once', () => {
+    expect(savedOn([row()], 's.test', [saved(), saved(), saved({ list: 'two' as ListId })])).toEqual([['one', 'two']]);
+  });
+});
+
+it('is read from the lines of all lists, and from what 1.9.0 put on a line that is still there', async () => {
+  const c = await computer(), b = (await c.m.addList('B')).id, a = c.m.MAIN;
+  const { savedOrders } = await import('../src/lib/orders');
+  await c.on(a).save(line('1'), line('2', { orders: [{ id: 'A1', qty: 1 }, { id: 'A2', qty: 3 }] }));
+  await c.on(b).save(line('3', { orders: [{ id: 'A3', qty: 1 }] }));
+  const p = { site: 's.test', productId: '9', name: 'Hose', variants: [], seller: null, qty: 1 };
+  await c.db(a).purchases.bulkPut([{ ...p, id: 'p1', orderId: 'A2', state: 'sorted', done: [{ line: '2' }] }, { ...p, id: 'p2', orderId: 'A4', state: 'sorted', done: [{ line: 'gone' }] }, { ...p, id: 'p3', orderId: 'A5', state: 'ignored' }] as any);
+  expect((await savedOrders([a, b])).map((s) => [s.list, s.orderId, s.productId]).sort()).toEqual([[a, 'A1', '2'], [a, 'A2', '2'], [a, 'A2', '9'], [b, 'A3', '3']].sort());
 });

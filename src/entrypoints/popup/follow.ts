@@ -41,21 +41,23 @@ export function followVariants(rows: VariantRow[], removed: ReadonlySet<string>,
   return [...out, ...rows.filter((r) => r.typed && !out.includes(r))];
 }
 
-/** What the shopper did to one cart row. */
+/** What the shopper did to one row of a cart or of a page of orders. */
 export interface RowEdit { ticked: boolean; qty: string }
 
-/** Carries ticks and typed quantities over to the rows of a new read. rowsBefore[i] belongs to edits[i]; a new row gets the state of "select all". */
-export function followCart(rowsBefore: Extracted[], edits: RowEdit[], rowsNow: Extracted[], all: boolean): RowEdit[] {
-  const key = (e: Extracted) => JSON.stringify([e.productId, e.variants]);
+/** Carries ticks and typed quantities over to the rows of a new read. rowsBefore[i] belongs to edits[i]; fresh says whether a new row is ticked.
+ *  orders: rows are told apart by the order and the name, because a read can come without ids, and no choice changes there. */
+export function followCart(rowsBefore: Extracted[], edits: RowEdit[], rowsNow: Extracted[], fresh: (e: Extracted, i: number) => boolean, orders = false): RowEdit[] {
+  const key = (e: Extracted) => JSON.stringify(orders ? [e.orderId, e.name, e.variants] : [e.productId, e.variants]);
   const left = rowsBefore.map((e, i) => ({ e, edit: edits[i]! }));
   const take = (i: number) => (i < 0 ? undefined : left.splice(i, 1)[0]!.edit);
   const out = rowsNow.map((e) => take(left.findIndex((o) => key(o.e) === key(e))));
   return rowsNow.map((e, i) => {
     if (out[i]) return out[i]!;
+    if (orders) return { ticked: fresh(e, i), qty: '' };
     // The variant of a row was changed in the cart: still the same row, when no other row could be meant.
     const old = left.filter((o) => o.e.productId === e.productId);
     const now = rowsNow.filter((o, k) => !out[k] && o.productId === e.productId);
-    return old.length === 1 && now.length === 1 ? old[0]!.edit : { ticked: all, qty: '' };
+    return old.length === 1 && now.length === 1 ? old[0]!.edit : { ticked: fresh(e, i), qty: '' };
   });
 }
 

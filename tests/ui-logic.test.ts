@@ -56,7 +56,7 @@ describe('ui logic', () => {
       expect(both(three, 'updated')).toEqual(['b c a', 'a c b']);
       expect(both(three, 'created')).toEqual(['a c b', 'b c a']);
       expect(both(three, 'name')).toEqual(['a b c', 'c b a']);
-      expect(filterItems(three, emptyFilters()).map((i) => i.productId).join(' ')).toBe('a c b'); // the usual order: last changed first
+      expect(filterItems(three, emptyFilters()).map((i) => i.productId).join(' ')).toBe('b c a'); // the usual order: last changed first
       expect(three.map((i) => i.productId).join(' ')).toBe('b a c'); // not touched
     });
     it('names as people read them: numbers by value, capitals beside small letters, Thai in its own order, after Latin', () => {
@@ -76,7 +76,7 @@ describe('ui logic', () => {
     });
     it('is stored as text, and anything unknown gives the usual order', () => {
       for (const by of Object.keys(SORTS) as Sort['by'][]) for (const down of [true, false]) expect(readSort(writeSort({ by, down }))).toEqual({ by, down });
-      for (const odd of [null, '', 'price', 'price sideways', 'toString up', 'constructor down', '{}']) expect(readSort(odd)).toEqual({ by: 'updated', down: true });
+      for (const odd of [null, '', 'price', 'price sideways', 'toString up', 'constructor down', '{}']) expect(readSort(odd)).toEqual({ by: 'created', down: true });
     });
   });
 });

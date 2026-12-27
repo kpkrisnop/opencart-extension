@@ -30,7 +30,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
     const mine = { get: live('get'), set: live('set'), remove: live('remove') };
     vi.doMock('wxt/browser', () => ({ browser: { storage: { local: mine }, alarms: { create: async (name: string, info: object) => { alarms.set(name, info); } }, runtime: { sendMessage: async (m: object) => outside.page(m) }, action: { setBadgeText: async ({ text }: { text: string }) => { outside.badge = text; }, setBadgeBackgroundColor: async () => {} } } }));
     Dexie.dependencies.indexedDB = disk as any;
-    const [db, sync, notion, choices, names, files, lists, moving, removing, transfers, keys, buying, before] = await Promise.all([import('../src/lib/db'), import('../src/sinks/sync'), import('../src/sinks/notion'), import('../src/lib/choices'), import('../src/lib/names'), import('../src/lib/import'), import('../src/lib/lists'), import('../src/lib/move'), import('../src/sinks/remove'), import('../src/sinks/transfer'), import('../src/sinks/keys'), import('../src/lib/purchases'), import('./move-1.7.0')]);
+    const [db, sync, notion, choices, names, files, lists, moving, removing, transfers, keys, before] = await Promise.all([import('../src/lib/db'), import('../src/sinks/sync'), import('../src/sinks/notion'), import('../src/lib/choices'), import('../src/lib/names'), import('../src/lib/import'), import('../src/lib/lists'), import('../src/lib/move'), import('../src/sinks/remove'), import('../src/sinks/transfer'), import('../src/sinks/keys'), import('./move-1.7.0')]);
     if (without) {
       const { FIELDS, PROPERTIES } = await import('../src/sinks/rows');
       FIELDS.splice(FIELDS.findIndex((f) => f.column === without), 1);
@@ -43,7 +43,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
       used.add(list);
       return {
         db: own,
-        saveItems: (items: Item[], answers: Parameters<typeof db.saveItems>[1] = {}, ds?: string | null) => db.saveItems(items, answers, own, ds),
+        saveItems: (items: Item[]) => db.saveItems(items, own),
         deleteItems: (ids: string[], ds?: string | null, by?: string) => db.deleteItems(ids, ds, own, by),
         importItems: (text: string) => files.importItems(text, own),
         countUnnamed: () => names.countUnnamed(list),
@@ -65,7 +65,7 @@ export async function computer(before: Record<string, unknown> = {}, without?: s
     };
     await db.dbOf(lists.MAIN).open();
     vi.doUnmock('wxt/browser');
-    return { ...db, ...sync, ...notion, ...choices, ...lists, ...moving, ...removing, ...transfers, ...keys, ...buying, moveItems170: before.moveItems, alsoOn: files.alsoOn, ...of(lists.MAIN), of, requestOf: sync.requestSync, closeAll: () => used.forEach((list) => db.dbOf(list).close()) };
+    return { ...db, ...sync, ...notion, ...choices, ...lists, ...moving, ...removing, ...transfers, ...keys, moveItems170: before.moveItems, alsoOn: files.alsoOn, ...of(lists.MAIN), of, requestOf: sync.requestSync, closeAll: () => used.forEach((list) => db.dbOf(list).close()) };
   };
   /** What an open page answers to the worker, and what is written on the button of OpenCart. */
   const outside = { page: async (_m: object): Promise<unknown> => { throw new Error('Receiving end does not exist.'); }, badge: '' };
@@ -130,6 +130,13 @@ export const line = (id: string, o: Partial<Item> = {}): Item => ({ ...toItem({ 
 export const full = (id: string, o: Partial<Item> = {}) => line(id, { notes: 'mine', tags: ['t1', 't2'], project: 'P', status: 'in-cart', qty: 4, aliases: ['x'], addedBy: 'Nid', priceBy: 'Som', specs: { a: 'b' }, adapterVersion: '4',
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-03T00:00:00.000Z',
   priceHistory: [{ price: 90, currency: 'THB', at: '2026-01-01T00:00:00.000Z', by: 'Nid' }, { price: 100, currency: 'THB', at: '2026-01-02T00:00:00.000Z', by: 'Som' }], ...o });
+
+/** A line whose price was seen again. OpenCart makes a new line for that; an older version on another computer still changes the old one. */
+export function seenAgain(old: Item, price: number | null, by = ''): Item {
+  if (price === null) return old;
+  const at = new Date().toISOString(), { priceBy: _, ...rest } = old;
+  return { ...rest, price, ...(by && { priceBy: by }), updatedAt: at, priceHistory: [...old.priceHistory, { price, currency: old.currency, at, ...(by && { by }) }] };
+}
 
 /** Every step of a move passes the extension storage or a transaction, so stopping at the n-th stops it between any two writes. */
 export const stopAt = (c: Computer, n: number, ...lists: ListId[]) => {
