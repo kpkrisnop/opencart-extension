@@ -215,7 +215,7 @@ export function reportFiles(r: ExtractResult, html: string, at: string) {
     (['name', 'price', 'currency', 'originalPrice', 'image', 'variants', 'specs', 'qty', 'seller', ...(orders ? [] : ['url', 'productId'] as const)] as const)
       .map((k) => [k, { value: e[k], required: ['name', 'price', 'currency', 'qty', 'url', 'productId'].includes(k) }]),
   );
-  const numbers = !orders ? [] : [...new Set([...r.items.map((e) => e.orderId ?? ''), ...[...html.matchAll(/\/order\/([\w-]+)/gi)].map((m) => m[1]!)])].filter((id) => id.length >= 6);
+  const numbers = !orders ? [] : [...new Set([...r.items.map((e) => e.orderId ?? ''), ...[...html.matchAll(/\/(?:order|cancellation)\/([\w-]+)/gi)].map((m) => m[1]!)])].filter((id) => id.length >= 6);
   html = numbers.reduce((text, id, i) => text.replaceAll(id, String(i + 1).padStart(id.length, '0')), html);
   const json = (o: unknown) => redactText(JSON.stringify(o, null, 2));
   return [

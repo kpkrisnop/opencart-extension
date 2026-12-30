@@ -1,6 +1,6 @@
 {
   "site": "shopee.co.th",
-  "version": 5,
+  "version": 6,
   "notes": "SPA with obfuscated, rotating class names: selectors lean on structure, aria labels, a11y headings, image alts and the -i.<shopid>.<itemid> link pattern. productId = <shopid>.<itemid>, url = https://shopee.co.th/product/<shopid>/<itemid> on both page types.",
   "pages": [
     {
@@ -282,11 +282,11 @@
       "type": "orders",
       "match": "^https://shopee\\.co\\.th/user/purchase/?(?:[?#]|$)",
       "waitFor": {
-        "sel": "section > a[href*=\"/user/purchase/order/\"] section:has(img)",
+        "sel": ":is(a[href*=\"/user/purchase/order/\"], a[href*=\"/user/purchase/cancellation/\"]) div:has(> div > img + div)",
         "timeout": 12000
       },
-      "row": "section > a[href*=\"/user/purchase/order/\"] section:has(img)",
-      "notes": "One link holds every product of an order, each in its own section: that is the row. The link in the header of the card names the order too, but is not in this row. No link names the product, so the id comes from the page data. The price is for one piece: an order of 2 x 40 has the total 80 (seen on 2026-12-25). The tabs of the page are called ที่ต้องชำระ (not paid), ยกเลิก (cancelled) and คืนเงิน/คืนสินค้า (refunded): those orders are left out. orderSeen is the last delivery event. The component that holds the delivery is found by its path, because its property name is not known. Fixture: invented, built like the page of 2026-12-25.",
+      "row": ":is(a[href*=\"/user/purchase/order/\"], a[href*=\"/user/purchase/cancellation/\"]) div:has(> div > img + div)",
+      "notes": "One link holds every product of an order. The row is the block around one picture and its text, not the section: several products can share a section, and only the first would be read. The link in the header of the card names the order too, but has no picture. A cancelled order links to /cancellation/ instead (seen on 2026-08-05) and is left out by that link. No link names the product, so the id comes from the page data. The price is for one piece: an order of 2 x 40 has the total 80 (seen on 2026-12-25). The tabs of the page are called ที่ต้องชำระ (not paid), ยกเลิก (cancelled) and คืนเงิน/คืนสินค้า (refunded): those orders are left out. orderSeen is the last delivery event. The component that holds the delivery is found by its path, because its property name is not known. Fixture: invented, built like the page of 2026-12-25.",
       "data": {
         "start": "img",
         "take": [
@@ -307,7 +307,7 @@
       },
       "status": {
         "leaveOut": "ยกเลิก|คืนเงิน|คืนสินค้า|ที่ต้องชำระ|รอการชำระ|cancel|refund|return|unpaid|to pay",
-        "done": "สำเร็จแล้ว|completed"
+        "done": "สำเร็จแล้ว|ให้คะแนนแล้ว|completed"
       },
       "fields": {
         "name": [
@@ -423,23 +423,23 @@
         "seller": [
           {
             "from": "css",
-            "closest": "div:has(> section > a[href*=\"/user/purchase/order/\"])",
+            "closest": "div:has(> section > :is(a[href*=\"/user/purchase/order/\"], a[href*=\"/user/purchase/cancellation/\"]))",
             "sel": "h3 + div div[tabindex]:has(+ div > button)"
           },
           {
             "from": "css",
-            "closest": "div:has(> section > a[href*=\"/user/purchase/order/\"])",
+            "closest": "div:has(> section > :is(a[href*=\"/user/purchase/order/\"], a[href*=\"/user/purchase/cancellation/\"]))",
             "sel": "h3 + div div:has(> img) + div[tabindex]"
           }
         ],
         "orderId": [
           {
             "from": "css",
-            "closest": "a[href*=\"/user/purchase/order/\"]",
+            "closest": "a[href*=\"/user/purchase/order/\"], a[href*=\"/user/purchase/cancellation/\"]",
             "attr": "href",
             "transform": [
               {
-                "re": "/order/(\\d+)"
+                "re": "/(?:order|cancellation)/(\\d+)"
               }
             ]
           }
@@ -460,7 +460,17 @@
         "orderStatus": [
           {
             "from": "css",
-            "closest": "div:has(> section > a[href*=\"/user/purchase/order/\"])",
+            "closest": "a[href*=\"/user/purchase/cancellation/\"]",
+            "attr": "href",
+            "transform": [
+              {
+                "re": "(cancellation)"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "closest": "div:has(> section > :is(a[href*=\"/user/purchase/order/\"], a[href*=\"/user/purchase/cancellation/\"]))",
             "sel": "h3 + div > div:last-child > div[tabindex]"
           }
         ]

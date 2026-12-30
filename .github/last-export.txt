@@ -1,14 +1,14 @@
 2dcd77d9d9cde55c8648be7da322a9758630ef90 .github/pull_request_template.md
-b27afeed6f22288b68a9e782e4c3ded171ab06da .github/release-notes.md
+0226845617586c222e60251d510799ffddadb149 .github/release-notes.md
 9a2805eab758c48a51f4d1268fce9bd5258f429b .github/workflows/checks.yml
 9b69a555930fc9ceddbac3649e76311ffedc311d .github/workflows/release.yml
 ab07a611c33ca6e37d29f3704fcd0a16eb5d1eb4 .gitignore
 113381af82a6f02d0fa2b2a48240312ca667cef5 README.md
 9ee82421588f67629a2209a14d7f9a32577b0684 adapters/aliexpress.json
 e22354dd6ab811c16f6565ad526572013bf5400e adapters/homepro.json
-13a30c4e6750acba4c5db6e28a23f9e7e6479cd8 adapters/index.json
+cc56a7d4e939ee4f062b9454842f86d8eb46c2eb adapters/index.json
 8be7bff6d886c752b0b506680e60f24dde86f93d adapters/schema.json
-1b448ed45039d51c6646df380d1b01fd6873cea3 adapters/shopee.json
+69fe52b85bf573991bd15e2e51d982b22dcb064b adapters/shopee.json
 8e61cd5da3b99d57fb1a042ced6ae6e3e2c7534c adapters/thaiwatsadu.json
 cf95d37f82cf3f1b65de4cab801ec2abd9914ce2 cli/main.ts
 2c6a98bd59ef96dcd3e6263ff9e1c58b02f04d6a cli/opencart.mjs
@@ -16,8 +16,8 @@ a39282e7670b416364ec39f016fff36545b33cfb docs/adapters.md
 331025f010db6463b702d68ebca0e02c7db75622 docs/demo.gif
 fb6f8cadece1cfdc988b9e6b679ccb6a42503bac docs/install.md
 1aafb8f2cd5a5780cd2fac65391ac69eaaaf838e docs/notion.md
-e73a5ef80117e71b471eafa4463b9929de0b74a1 package-lock.json
-ab326eef1c91d303f76099512353b29a6cc01b08 package.json
+47add7843f528db82da4c0e1462a33bf66cf8117 package-lock.json
+bf6de4ce1520dbca216df59c42113e5302c43e4e package.json
 b1f2ccdd72c22ed3d41179ecb595b420c2f9e29b scripts/adapter-test-lib.ts
 e20fe8fbcfe8e107711aa55a21d1990fc344354b scripts/check-fonts.ts
 98bf702e84c096bfe1007d11cd082dfd73bf959b scripts/gen-index.ts
@@ -71,7 +71,7 @@ c22c82e4a30800a8a2b2d56ef4aa3b7ae94dd7be src/lib/move.ts
 bdff1c3d1538e08810602dc2947b5ec4a4bde38f src/lib/orders.ts
 231e1e4dc4a6510ce7f148a3d56b412e67dfbe08 src/lib/page-data.ts
 3aa1e8ae055c1eb33b98aed554b1f828a15f703f src/lib/purchases.ts
-0d24afc83b86a3f3a63c85210e01eaa6ba5c3b16 src/lib/report.ts
+db554be52fe1feb15c57becc90b7e5ca375f6631 src/lib/report.ts
 a177cb43c86830e6657efc584861fb80a8dd829a src/lib/schema.ts
 da179051e705468a55e6bc96c384607f3e8cec08 src/lib/shops.ts
 d7bbedb65a36e851f3f85f58a30fc717a09e3116 src/lib/transforms.ts
