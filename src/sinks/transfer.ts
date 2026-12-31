@@ -1,13 +1,14 @@
 import { dbOf } from '../lib/db';
 import { getList, getLists, known, type ListId } from '../lib/lists';
 import type { Message } from '../lib/messages';
-import { moveItems, endUndo, underway, undoDelete, undoMove, type Moved } from '../lib/move';
+import { stayedText } from '../lib/combine';
+import { combineItems, moveItems, endUndo, underway, undoDelete, undoMove, type Moved } from '../lib/move';
 import { explain } from './notion';
 import { requestSync, type SyncRequest } from './sync';
 
 // "Move to…" as the worker does it: it goes on when the window that asked is closed, and nobody is left believing in a move that did not happen.
 
-export interface MoveOrder { from: ListId; to: ListId; ids: string[]; copy?: boolean; /** Saved here a moment ago: nobody can have changed it in Notion. */ fresh?: boolean; /** Take this move back, instead of one. Then there are no ids. When from and to are the same list, it was a delete. */ undo?: string }
+export interface MoveOrder { from: ListId; to: ListId; ids: string[]; copy?: boolean; /** Saved here a moment ago: nobody can have changed it in Notion. */ fresh?: boolean; /** Take this move back, instead of one. Then there are no ids. When from and to are the same list, it was a delete. */ undo?: string; /** Make these lines of one list into one; from and to are that list. With undo: take that back. */ combine?: boolean }
 /** In extension storage until the move has ended and someone was told what did not go. Then with what to say. */
 export interface Order extends MoveOrder { said?: { title: string; text: string; /** The list to look at, when it is not the source. */ list?: ListId } }
 export const ORDER = 'moveOrder:';
@@ -18,10 +19,13 @@ const sleep = (ms: number) => new Promise<undefined>((r) => setTimeout(r, ms));
 const READ_MS = 5000;
 
 /** The move with all that belongs to it. by: its mark, the same when it goes on. unsaved: asked last, right before the move. Gives the name of an item that is being edited. */
-export async function carryOut({ from, to, ids, copy, fresh, undo }: MoveOrder, by: string, sync: (list: ListId, req: SyncRequest) => Promise<unknown>, unsaved: (list: ListId, ids: string[]) => Promise<string | undefined>): Promise<Moved> {
+export async function carryOut({ from, to, ids, copy, fresh, undo, combine }: MoveOrder, by: string, sync: (list: ListId, req: SyncRequest) => Promise<unknown>, unsaved: (list: ListId, ids: string[]) => Promise<string | undefined>): Promise<Moved> {
   const ask = (list: ListId, req: SyncRequest) => sync(list, req).catch(() => {});
   if (undo && from === to) {
-    await undoDelete(from, undo);
+    // What someone changed in Notion on the line that was left must stay.
+    if (combine) await Promise.race([ask(from, { full: true }), sleep(READ_MS)]);
+    const not = await undoDelete(from, undo, (ids) => unsaved(from, ids));
+    if (not) return { done: [], left: [], by: undo, ...not };
     // Only Notion knows whether someone else deleted one of them too. Then it goes again with this, and that has to be said.
     const looked = await Promise.race([ask(from, { full: true }).then(() => true), sleep(READ_MS)]);
     return endUndo(from, undo, !!looked);
@@ -30,6 +34,13 @@ export async function carryOut({ from, to, ids, copy, fresh, undo }: MoveOrder, 
     // What someone changed there in Notion since the move must stay. No maxAge: the move itself has just read. Offline it goes on after this too.
     await Promise.race([ask(to, {}), sleep(READ_MS)]);
     try { return await undoMove(from, to, undo, (lines) => unsaved(to, lines)); } finally { void ask(from, {}); void ask(to, {}); }
+  }
+  if (combine) {
+    // Someone can have marked one of them as bought, or deleted it. Without an answer it goes on, as a move does.
+    await Promise.race([ask(from, { full: true }), sleep(READ_MS)]);
+    const r = await combineItems(from, ids, { by, unsaved: (ids) => unsaved(from, ids) });
+    if (r.done.length) void ask(from, { ids: r.done });
+    return r;
   }
   // What someone changed in Notion since the last read, "bought" above all, should go along. Without an answer it goes on: this works offline too.
   if (!fresh) await Promise.race([ask(from, { maxAge: 10_000 }), sleep(READ_MS)]);
@@ -51,7 +62,7 @@ export async function runOrder(order: MoveOrder, key = ORDER + crypto.randomUUID
   await browser.storage.local.set({ [key]: order });
   const reply: MoveReply = {};
   try { reply.moved = await carryOut(order, key, requestSync, openEdit); } catch (e) { reply.error = explain(e); }
-  if (reply.moved && !reply.moved.left.length && !reply.moved.open) await browser.storage.local.remove(key);
+  if (reply.moved && !reply.moved.left.length && !reply.moved.open && !reply.moved.no && !reply.moved.stayed) await browser.storage.local.remove(key);
   else {
     reply.key = key;
     // The window that asked says it and deletes the entry. When it is closed, others say it.
@@ -63,6 +74,12 @@ async function leaveNote(key: string, order: MoveOrder, { moved, error }: MoveRe
   if (!(await browser.storage.local.get(key))[key]) return;
   const say = async (title: string, text: string, list?: ListId) => { await browser.storage.local.set({ [key]: { ...order, said: { title, text, ...(list && { list }) } } satisfies Order }); await mark(); };
   const from = await getList(order.from), target = await getList(order.to), to = target?.name ?? 'the other list', n = order.ids.length;
+  const edit = moved?.open && `You were editing "${moved.open}". Save or cancel that first.`;
+  if (order.combine && from && !order.undo) return say(`${n} items were not combined`, edit ?? moved?.no ?? error!, from.id);
+  if (order.combine && from) {
+    const gone = moved?.left.length ? `${some(moved.left)} deleted meanwhile.` : '', stays = moved?.stayed ? stayedText(moved.stayed) : '';
+    return say(gone ? `${some(moved!.left)} not put back` : stays ? 'Combine was undone, but not completely' : 'Combine was not undone', edit ?? moved?.no ?? ([gone, stays].filter(Boolean).join(' ') || error!), from.id);
+  }
   if (order.undo && from && order.from === order.to) return say(moved ? `${some(moved.left)} not put back` : 'The delete was not undone', moved ? `${moved.left.length === 1 ? 'It was' : 'They were'} deleted in Notion meanwhile.` : error!, from.id);
   if (order.undo && from && target) return say(`The move to "${to}" was not undone${moved?.done.length ? ' completely' : ''}`,
     moved?.open ? `You were editing "${moved.open}". Save or cancel that first.` : moved ? `${some(moved.left)} changed or removed on "${to}" meanwhile, so nothing was undone there.` : error!, target.id);

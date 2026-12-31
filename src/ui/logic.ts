@@ -3,8 +3,8 @@ import type { Item, PricePoint, Status } from '../lib/schema';
 import { variantText } from '../lib/variants';
 
 export type StatusFilter = Status | 'all';
-export interface Filters { q: string; status: StatusFilter; tag: string; project: string; site: string }
-export const emptyFilters = (): Filters => ({ q: '', status: 'all', tag: '', project: '', site: '' });
+export interface Filters { q: string; status: StatusFilter; tag: string; project: string; site: string; cheaper: boolean }
+export const emptyFilters = (): Filters => ({ q: '', status: 'all', tag: '', project: '', site: '', cheaper: false });
 
 const hay = (it: Item) => [it.name, variantText(it.variants), it.notes, it.url, it.seller, it.project, ...it.tags].filter(Boolean).join(' ').toLowerCase();
 
@@ -15,6 +15,7 @@ export function filterExceptStatus(items: Item[], f: Filters): Item[] {
     if (f.tag && !it.tags.some((t) => choiceKey(t) === choiceKey(f.tag))) return false;
     if (f.project && choiceKey(it.project ?? '') !== choiceKey(f.project)) return false;
     if (f.site && it.site !== f.site) return false;
+    if (f.cheaper && !isCheaper(it)) return false;
     if (words.length) { const h = hay(it); if (!words.every((w) => h.includes(w))) return false; }
     return true;
   });
@@ -104,6 +105,9 @@ export function priceChange(it: Item): { from: number; to: number; diff: number 
 /** Still to buy. Only then does a lower or higher price matter. */
 export const toBuy = (it: Item) => it.status === 'want' || it.status === 'in-cart';
 
+/** What is yellow on the label: still to buy, and for less than when it was saved. */
+export const isCheaper = (it: Item) => toBuy(it) && (priceChange(it)?.diff ?? 0) < 0;
+
 /** How often the price changed, in the item's current currency. */
 export const priceMoves = (it: Item) => pricePoints(it).filter((p, i, all) => i > 0 && p !== all[i - 1]).length;
 
@@ -122,6 +126,18 @@ export function withTag(it: Item, tag: string, add: boolean): Item {
   return { ...it, tags };
 }
 
+/** The tags that taking these off removed come back, spelled as before and behind the tag they stood behind. Everything else is as it is now: a tag added since stays, one taken off since stays away. */
+export function tagsBack(now: string[], before: string[], removed: string[]): string[] {
+  const keys = new Set(removed.map(choiceKey)), have = new Set(now.map(choiceKey)), tags = [...now];
+  before.forEach((t, i) => {
+    if (!keys.has(choiceKey(t)) || have.has(choiceKey(t))) return; // the second: someone put it back since
+    let at = 0;
+    for (let k = i - 1; k >= 0 && !at; k--) at = tags.findIndex((x) => choiceKey(x) === choiceKey(before[k]!)) + 1;
+    tags.splice(at, 0, t);
+  });
+  return tags;
+}
+
 /** Sum of price x qty per currency, from the rows. */
 export function totals(items: Item[]): Record<string, number> {
   const t: Record<string, number> = {};
@@ -131,6 +147,15 @@ export function totals(items: Item[]): Record<string, number> {
   }
   return t;
 }
+
+/** What these cost together: "฿5,318 + US$9", and "1 without a price". Baht first, so the order does not depend on that of the rows. Either can be empty. */
+export function sumParts(items: Item[]): [sum: string, none: string] {
+  const rank = (c: string) => (!c ? '2' : c.toUpperCase() === 'THB' ? '0' : '1' + c);
+  const sum = Object.entries(totals(items)).sort(([a], [b]) => rank(a).localeCompare(rank(b))).map(([c, v]) => money(v, c || null)).join(' + ');
+  const none = items.filter((i) => i.price === null).length;
+  return [sum, none ? `${none} without a price` : ''];
+}
+export const sumText = (items: Item[]) => sumParts(items).filter(Boolean).join(', ');
 
 const CURRENCIES = new Set((Intl as unknown as { supportedValuesOf(key: 'currency'): string[] }).supportedValuesOf('currency'));
 /** A currency code the browser knows. Pages also give words such as "บาท". */
@@ -159,3 +184,10 @@ export const STATUS_LABEL: Record<StatusFilter, string> = { all: 'All', want: 'W
 
 const SITE_LABEL: Record<string, string> = { 'shopee.co.th': 'Shopee', 'aliexpress.com': 'AliExpress', 'homepro.co.th': 'HomePro', 'thaiwatsadu.com': 'Thaiwatsadu' };
 export const siteName = (site: string) => SITE_LABEL[site] ?? site;
+
+/** The rows under their shops, shops by name. Inside a shop the order of the rows stays. */
+export function bySite(rows: Item[]): { site: string; items: Item[] }[] {
+  const sites = new Map<string, Item[]>();
+  for (const it of rows) { const all = sites.get(it.site); if (all) all.push(it); else sites.set(it.site, [it]); }
+  return [...sites].map(([site, items]) => ({ site, items })).sort((a, b) => words.compare(siteName(a.site), siteName(b.site)) || a.site.localeCompare(b.site));
+}

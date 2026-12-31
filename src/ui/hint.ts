@@ -26,7 +26,7 @@ function boxOf(hint: Hint) {
 function place() {
   if (!on) return;
   const { button, box } = on, b = button.getBoundingClientRect();
-  if (!button.checkVisibility() || b.bottom < 0 || b.top > innerHeight) return hide();
+  if (!button.checkVisibility({ visibilityProperty: true }) || b.bottom < 0 || b.top > innerHeight) return hide();
   const height = box.offsetHeight, below = b.bottom + GAP, fits = below + height <= innerHeight - EDGE || b.top - GAP - height < EDGE;
   box.style.left = Math.max(EDGE, Math.min(b.left, document.body.getBoundingClientRect().right - box.offsetWidth - EDGE)) + 'px';
   box.style.top = (fits ? below : b.top - GAP - height) + 'px';

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HINTS } from '../src/ui/hint-text';
 
-const all = Object.entries(HINTS), code = readFileSync('src/entrypoints/popup/main.ts', 'utf8');
+const all = Object.entries(HINTS), code = ['src/entrypoints/popup/main.ts', 'src/ui/app.ts'].map((f) => readFileSync(f, 'utf8')).join('\n');
 
 describe('the texts of the hints', () => {
   it('are one or two short sentences, with straight quotes and no dashes as punctuation (DESIGN.md)', () => {

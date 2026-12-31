@@ -6,7 +6,7 @@ import { fromV1 } from './migrate';
 import type { Arrival } from './move';
 import { boughtLine, type Purchase } from './purchases';
 import type { Row } from '../sinks/rows';
-import type { Item } from './schema';
+import type { Item, Status } from './schema';
 
 /** One list. Get it with dbOf(): there is no database that is used when none is named. */
 export class OpenCartDB extends Dexie {
@@ -17,9 +17,11 @@ export class OpenCartDB extends Dexie {
   itemsV1!: Table<any, string>;
   /** What was last seen in Notion, per data source and item. */
   rows!: Table<Row, [string, string]>;
-  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. Two more kinds stand here, under names no
-   *  Notion database has: with "arrival" what a move brought here, see move.ts, and with "undo" what was deleted here, as it was. */
-  deleted!: Table<{ ds: string; id: string; sent?: true; arrival?: Arrival; undo?: { was: Item; by: string; at: number; /** Undo has put it back. */ back?: true; /** Someone else had deleted it in Notion before: it stays deleted. */ theirs?: true } }, [string, string]>;
+  /** Lines deleted here whose Notion row still has to go to the trash. sent: the request may have been made. away: combined while the list was not with
+   *  this database, so someone may have changed the row since. More kinds stand here, under names no
+   *  Notion database has: with "arrival" what a move brought here, see move.ts, and with "undo" what was deleted here, as it was, or a line that others
+   *  were combined into, under the mark of that step. */
+  deleted!: Table<{ ds: string; id: string; sent?: true; away?: true; arrival?: Arrival; undo?: { was: Item; by: string; at: number; /** Undo has put it back. */ back?: true; /** Someone else had deleted it in Notion before: it stays deleted. */ theirs?: true; /** Combined: the line as that left it. */ after?: Item; /** Undo: what someone had changed on it since. */ stayed?: string[]; /** Undo: the status it had been given since. */ status?: Status } }, [string, string]>;
   /** What 1.9.0 had recorded from a page of orders. Nothing is added any more. See purchases.ts. */
   purchases!: Table<Purchase, string>;
   constructor(name: string) {
@@ -97,7 +99,9 @@ browser.storage.onChanged?.addListener((changes, area) => {
 
 /** Undo is offered for seconds. What it needs is deleted with the next move or delete after this. */
 export const KEEP_MS = 60 * 60_000;
-export const REMOVED = 'removed';
+/** What Combine did is needed longer: until the sum is in Notion, the sync asks these notes whether others were combined into a line that someone deleted there. */
+const KEEP_COMBINED_MS = 30 * 24 * KEEP_MS;
+export const REMOVED = 'removed', COMBINED = 'combined';
 /** Delete lines. ds: the connected Notion data source, whose rows then go to the trash; recorded together with the delete, so it cannot get lost.
  *  by: the mark of this delete, for undoDelete. Gives how many there were: another window can have been faster. */
 export function deleteItems(ids: string[], ds: string | null | undefined, database: OpenCartDB, by = ''): Promise<number> {
@@ -109,7 +113,8 @@ export function deleteItems(ids: string[], ds: string | null | undefined, databa
       const known = await database.deleted.bulkGet(here.map((id) => [ds, id] as [string, string]));
       await database.deleted.bulkPut(here.filter((_, i) => !known[i]).map((id) => ({ ds, id })));
     }
-    await database.deleted.where('ds').equals(REMOVED).filter((d) => d.undo!.at < at - KEEP_MS).delete();
+    const combined = new Set((await database.deleted.where('ds').equals(COMBINED).primaryKeys()).map(([, by]) => by));
+    await database.deleted.where('ds').anyOf(REMOVED, COMBINED).filter((d) => d.undo!.at < at - (combined.has(d.undo!.by) ? KEEP_COMBINED_MS : KEEP_MS)).delete();
     if (by) await database.deleted.bulkPut(items.map((was) => ({ ds: REMOVED, id: was.id, undo: { was, by, at } })));
     return items.length;
   });

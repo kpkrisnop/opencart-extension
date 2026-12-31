@@ -1,7 +1,8 @@
 import { getConfig, settleClash } from '../sinks/notion';
 import { alike } from '../sinks/rows';
 import { queue } from '../sinks/sync';
-import { dbOf, KEEP_MS, REMOVED, type OpenCartDB } from './db';
+import { combineLines, splitLine, whyNot, type Stayed } from './combine';
+import { COMBINED, dbOf, deleteItems, KEEP_MS, REMOVED, type OpenCartDB } from './db';
 import { known, locked, type ListId } from './lists';
 import { noteImported } from './names';
 import type { Item } from './schema';
@@ -43,6 +44,10 @@ export interface Moved {
   by: string;
   /** Undo: so many lines went from the target only on this computer, because it is not connected now. Their rows are still in its Notion database. */
   stay?: number;
+  /** Combine and its Undo: why nothing was done, for a person. */
+  no?: string;
+  /** Undo of Combine: what someone had changed on the line since. */
+  stayed?: Stayed;
 }
 type Unsaved = (ids: string[]) => Promise<string | undefined>;
 
@@ -182,20 +187,86 @@ async function putBack(db: OpenCartDB, list: ListId, items: Item[], more?: () =>
   });
 }
 
+/** Make equal lines into one: the oldest gets what the others add, and they go as with a delete. One transaction, so it happened completely or not at all,
+ *  and its note says so to whoever goes on after an interruption: quantities are never added twice. All is looked at again here, on what is stored now. */
+export const combineItems = (list: ListId, ids: string[], { by = crypto.randomUUID() as string, unsaved }: { by?: string; unsaved?: Unsaved } = {}): Promise<Moved> => settleClash().then(() => locked('items', async () => {
+  const db = dbOf(await known(list)), all = [...new Set(ids)], out: Moved = { done: [], left: [], by };
+  const before = async (): Promise<Moved | undefined> => { const d = await db.deleted.get([COMBINED, by]); return d && { ...out, done: [d.undo!.was.id] }; };
+  const did = await before(), open = did ? undefined : await unsaved?.(all);
+  if (did || open) return did ?? { ...out, open };
+  const ds = await target(list);
+  return db.transaction('rw', db.items, db.deleted, db.rows, async () => {
+    const items = (await db.items.bulkGet(all)).filter((x): x is Item => !!x);
+    // Not the rest of them: the button said how many.
+    const no = items.length < all.length ? 'Some of these items are no longer on this list.' : whyNot(items);
+    if (no) return (await before()) ?? { ...out, no };
+    const after = combineLines(items, now()), was = items.find((it) => it.id === after.id)!;
+    const others = all.filter((id) => id !== was.id);
+    await deleteItems(others, ds, db, by);
+    // Also for the databases this list was with before. Else these lines come back from there beside the sum, when it is connected to one of them again.
+    for (const other of (await db.rows.orderBy('ds').uniqueKeys()) as string[]) if (other !== ds) for (const id of others) {
+      const at: [string, string] = [other, id], row = await db.rows.get(at);
+      if (row && !row.trashed && !(await db.deleted.get(at))) await db.deleted.put({ ds: other, id, away: true });
+    }
+    await db.items.put(after);
+    await db.deleted.put({ ds: COMBINED, id: by, undo: { was, by, at: Date.now(), after } });
+    return { ...out, done: [was.id] };
+  });
+}));
+
+/** A line that others were combined into is gone, and maybe only to another list or into another line. Then its quantity went along, so the others must
+ *  not come back. Of another computer only the trashed row is seen, never why. So it counts as gone for good only when it was deleted right here. */
+async function wentOn(db: OpenCartDB, id: string, at: number): Promise<boolean> {
+  if (await db.items.get(id)) return false;
+  const gone = (await db.deleted.get([REMOVED, id]))?.undo;
+  // back: it had come back since, and went again without a note. theirs: someone else was faster.
+  if (!gone || gone.at < at || gone.back || gone.theirs) return true;
+  const into = (await db.deleted.get([COMBINED, gone.by]))?.undo;
+  return !!into && !into.back;
+}
+
 const removed = (db: OpenCartDB, by: string) => db.deleted.where('ds').equals(REMOVED).filter((d) => d.undo!.by === by).toArray();
-/** Take a delete back, but not what someone else had deleted in Notion before. The notes stay until endUndo, so an interrupted Undo still knows what it was about. */
-export const undoDelete = (list: ListId, by: string): Promise<void> => settleClash().then(() => locked('items', async () => {
-  const db = dbOf(await known(list)), notes = (await removed(db, by)).filter((d) => !d.undo!.back && !d.undo!.theirs);
-  if (notes.length) await putBack(db, list, notes.map((d) => d.undo!.was), () => db.deleted.bulkPut(notes.map((d) => ({ ...d, undo: { ...d.undo!, back: true as const } }))));
+/** Take a delete back, but not what someone else had deleted in Notion before. After Combine that comes back too: its quantity is taken off the sum here. The notes stay until endUndo, so an interrupted Undo still knows what it was about.
+ *  Combine is a delete too. The line that was left then gets its old values back in the same step, so no quantity is ever on two lines. Gives why nothing was done. */
+export const undoDelete = (list: ListId, by: string, unsaved?: Unsaved): Promise<Pick<Moved, 'open' | 'no'> | undefined> => settleClash().then(() => locked('items', async () => {
+  const db = dbOf(await known(list)), note = await db.deleted.get([COMBINED, by]), one = note?.undo?.back ? undefined : note?.undo;
+  const notes = (await removed(db, by)).filter((d) => !d.undo!.back && (one || !d.undo!.theirs));
+  if (one) {
+    const open = await unsaved?.([one.was.id]);
+    if (open) return { open };
+    if (await wentOn(db, one.was.id, one.at)) return { no: `"${one.was.name}" was deleted, moved or combined elsewhere meanwhile.` };
+    await queue(list, [one.was.id]);
+  }
+  if (notes.length || one) await putBack(db, list, notes.map((d) => d.undo!.was), async () => {
+    await db.deleted.bulkPut(notes.map((d) => ({ ...d, undo: { ...d.undo!, back: true as const } })));
+    if (!one) return;
+    const { was, after, at } = one, here = await db.items.get(was.id), split = here && splitLine(here, was, after!);
+    if (split) await db.items.put({ ...split.item, updatedAt: now() }); // a change like any other, for the sync
+    // Deleted here since. Undo of that delete must not bring the sum back.
+    const before = here ? undefined : await db.deleted.get([REMOVED, was.id]), gone = before && before.undo!.at >= at ? before : undefined;
+    if (gone) await db.deleted.put({ ...gone, undo: { ...gone.undo!, was: splitLine(gone.undo!.was, was, after!).item } });
+    // Marked as bought means that all the pieces were. Back as still to buy, the others would be bought twice. One that got a status of its own keeps it.
+    const last = here ?? gone?.undo!.was, status = last && last.status !== after!.status ? last.status : undefined;
+    if (status) for (const d of notes) {
+      const it = await db.items.get(d.id);
+      if (it?.status === d.undo!.was.status) await db.items.put({ ...it, status, updatedAt: now() });
+    }
+    const stayed = split?.stayed.filter((w) => w !== 'status');
+    await db.deleted.put({ ...note!, undo: { ...one, back: true, ...(stayed?.length && { stayed }), ...(status && { status }) } });
+  });
 }));
 /** After a look at Notion, or without one (looked: false): what is back, and what went again because someone else deleted it. One that was deleted here once more has another mark and is neither. */
 export async function endUndo(list: ListId, by: string, looked: boolean): Promise<Moved> {
   const db = dbOf(await known(list));
   return db.transaction('rw', db.items, db.deleted, async () => {
+    const one = (await db.deleted.get([COMBINED, by]))?.undo, kept = one && (await db.items.get(one.was.id));
     const notes = await removed(db, by), there = await db.items.bulkGet(notes.map((d) => d.id)), done = notes.filter((_, i) => there[i]).map((d) => d.id);
     // The others stay for an hour: they still have to be said when the worker stops now. So do all when nobody has looked yet.
     if (looked) await db.deleted.bulkDelete(done.map((id) => [REMOVED, id] as [string, string]));
-    return { done, left: notes.filter((_, i) => !there[i]).map((d) => d.undo!.was), by };
+    const left = notes.filter((_, i) => !there[i]).map((d) => d.undo!.was);
+    if (!one) return { done, left, by };
+    if (looked && kept && !left.length) await db.deleted.delete([COMBINED, by]);
+    return { done: [...(kept ? [kept.id] : []), ...done], left: [...(kept ? [] : [one.was]), ...left], by, ...(((kept && one.stayed) || one.status) && { stayed: { name: (kept ?? one.was).name, what: (kept && one.stayed) || [], ...(one.status && { status: one.status }) } }) };
   });
 }
 

@@ -9,22 +9,24 @@ import { send, type Message } from '../lib/messages';
 import { hasLink } from '../lib/open-tabs';
 import { STATUSES, type Item, type Status } from '../lib/schema';
 import { variantText } from '../lib/variants';
+import { equalLines, whyNot } from '../lib/combine';
 import { mountSync, removeItems } from './sync';
 import { choiceKey } from '../lib/choices';
 import { chip, followColors } from './chips';
 import { h, swap } from './h';
+import { hint } from './hint';
 import { historyTip } from './history';
 import { icon } from './icons';
 import { priceLabel } from './label';
 import { followLists, goneBox, listQuery, mountSwitcher, wear } from './lists';
 import { HELP, mountManual } from './manual';
-import { movedText, offerUndo, question, takeBack, transfer } from './move';
+import { combine, combinedText, movedText, offerUndo, question, takeBack, transfer } from './move';
 import { picker } from './picker';
-import { counts, emptyFilters, facets, filterExceptStatus, filterItems, money, priceChange, readSort, siteName, SORTS, STATUS_LABEL, toBuy, totals, when, withTag, writeSort, type Filters, type Sort, type StatusFilter } from './logic';
+import { bySite, counts, emptyFilters, facets, filterExceptStatus, filterItems, isCheaper, money, readSort, siteName, SORTS, STATUS_LABEL, sumParts, sumText, tagsBack, toBuy, when, withTag, writeSort, type Filters, type Sort, type StatusFilter } from './logic';
 
 type View = 'list' | 'gallery';
 // On this computer only. localStorage, because it is there before the first drawing.
-const VIEW_KEY = 'opencart-view', SORT_KEY = 'opencart-sort';
+const VIEW_KEY = 'opencart-view', SORT_KEY = 'opencart-sort', GROUP_KEY = 'opencart-group';
 
 /** One list for as long as the page is open. */
 export function mountApp(root: HTMLElement, opts: { compact: boolean; list: ListId }) {
@@ -39,21 +41,23 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
   // The side panel is too narrow for cards: always a list there.
   let view: View = !opts.compact && localStorage.getItem(VIEW_KEY) === 'gallery' ? 'gallery' : 'list';
   let sort = readSort(localStorage.getItem(SORT_KEY));
+  /** Under a heading for each shop. */
+  let grouped = localStorage.getItem(GROUP_KEY) === 'shop';
   let confirmDelete = false;
   const notice = h('p', { class: 'notice', role: 'status', 'aria-live': 'polite', 'data-testid': 'notice' });
 
-  /** Returns how many items were changed, or null when the write failed (already shown to the user). */
-  async function update(ids: string[], fn: (it: Item) => Item): Promise<number | null> {
-    const now = new Date().toISOString();
+  /** Returns how many items were changed, or null when the write failed (already shown to the user). An item for which fn gives null is not written. */
+  async function update(ids: string[], fn: (it: Item) => Item | null): Promise<number | null> {
+    const now = new Date().toISOString(), written: string[] = [];
     try {
       // One transaction, so a save from the popup at the same moment is not overwritten.
-      const n = await db.transaction('rw', db.items, async () => {
-        const changed = (await db.items.bulkGet(ids)).filter((x): x is Item => !!x).map((it) => ({ ...fn(it), updatedAt: now }));
+      await db.transaction('rw', db.items, async () => {
+        const changed = (await db.items.bulkGet(ids)).filter((x): x is Item => !!x).map(fn).filter((x) => x !== null).map((it) => ({ ...it, updatedAt: now }));
         await db.items.bulkPut(changed);
-        return changed.length;
+        written.push(...changed.map((it) => it.id));
       });
-      send({ type: 'sync', list: listId, ids }).catch(() => {});
-      return n;
+      if (written.length) send({ type: 'sync', list: listId, ids: written }).catch(() => {});
+      return written.length;
     } catch (e) {
       shown.clear();
       render(); // controls show the stored values again
@@ -68,7 +72,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
   const drafts = new Map<string, { el: HTMLElement; dirty: () => boolean }>();
   const tagIn = picker({ kind: 'tags', multi: true, create: true, label: 'Tag for selected', testid: 'bulk-tag', placeholder: 'tag', options: () => facets(items).tags });
   /** A short answer to a click, over the page, so the lines do not jump. A result that has to be read stays in the page instead (Import). */
-  const flash = (msg: string) => { notice.classList.add('toast'); notice.textContent = msg; setTimeout(() => { if (notice.textContent === msg) notice.textContent = ''; }, 4000); };
+  const flash = (msg: string, ms = 4000) => { notice.classList.add('toast'); notice.textContent = msg; setTimeout(() => { if (notice.textContent === msg) notice.textContent = ''; }, ms); };
   const tell = (msg: string) => { notice.classList.remove('toast'); notice.textContent = msg; };
 
   // ---- static chrome
@@ -82,6 +86,15 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     el: h('button', { class: 'tab', role: 'radio', 'data-testid': 'count-' + s, onclick: () => { f.status = s; render(); } }, STATUS_LABEL[s] + ' ', n) }));
   const countsBox = h('div', { class: 'tabs', role: 'radiogroup', 'aria-label': 'Status' }, ...tabs.map((t) => t.el));
   const finding = h('p', { class: 'finding', 'data-testid': 'finding' });
+  /** Turning it on clears the other filters, because its number is that of the whole list. After that they work together. */
+  const showCheaper = (on: boolean) => {
+    if (on) { Object.assign(f, emptyFilters()); search.value = ''; }
+    f.cheaper = on;
+    render();
+  };
+  // Both are built once, so the focus stays on them.
+  const cheaperBtn = h('button', { class: 'cheaper', 'data-testid': 'show-cheaper', onclick: () => showCheaper(!f.cheaper) });
+  const cheaperOff = h('button', { class: 'btn secondary only', 'aria-label': 'Only cheaper: show all again', 'data-testid': 'only-cheaper', onclick: () => showCheaper(false) }, 'Only cheaper', icon('close'));
   const openBtn = h('button', { class: 'btn primary', 'data-testid': 'open-selected', onclick: () => {
     const ids = [...selected];
     send({ type: 'open-items', list: listId, ids }).catch(() => {});
@@ -90,7 +103,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
   } });
   const exportSel = h('select', { class: 'btn', 'aria-label': 'Export', 'data-testid': 'export', onchange: (e: Event) => {
     const t = e.target as HTMLSelectElement;
-    const rows = selected.size ? items.filter((i) => selected.has(i.id)) : filterItems(items, f, sort);
+    const all = shownRows(), rows = selected.size ? all.filter((i) => selected.has(i.id)) : all;
     if (t.value === 'csv') downloadText(exportName(several && me?.name, 'csv'), toCSV(rows), 'text/csv;charset=utf-8');
     if (t.value === 'json') downloadText(exportName(several && me?.name, 'json'), toJSON(rows), 'application/json');
     if (t.value) flash(`Exported ${rows.length} item${rows.length === 1 ? '' : 's'}.`);
@@ -204,6 +217,29 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
       else flash('Nothing was moved: these items are no longer on this list.');
     } catch (e) { tell('Could not finish: ' + ((e as Error).message ?? e) + ' Nothing is lost. Try again.'); } finally { moving = false; keepPlace(); }
   }
+  async function combineLines(ids: string[]) {
+    if (moving) return;
+    const n = ids.length, from = me!, no = whyNot(items.filter((it) => ids.includes(it.id))), nothing = { done: [], left: [], by: '', open: editing(ids), no };
+    if (nothing.open || no) return flash(combinedText(nothing, n), 8000); // longer: it says what to do first
+    moving = true;
+    asked.replaceChildren();
+    // Over the page: without Notion it is there for a moment only, and the lines must not jump for that.
+    notice.classList.add('toast');
+    notice.textContent = `Combining ${n}…`;
+    // The bar stays for so long, or the second click of a double click would land on the sorting that comes in its place.
+    const twice = new Promise((r) => setTimeout(r, 500));
+    try {
+      const r = await combine(from, ids, () => editing(ids));
+      await twice;
+      tell('');
+      if (!r.late && !r.done.length) return tell(combinedText(r, n));
+      selected.clear();
+      render();
+      if (r.late) { const { text, ended } = r.late; tell(text); ended.then(() => { if (notice.textContent === text) tell(''); }); }
+      else if (r.by) sayWithUndo(combinedText(r, n), false, () => undo(from, from, r.by, false, true));
+      else flash(combinedText(r, n));
+    } catch (e) { tell('Could not finish: ' + ((e as Error).message ?? e) + ' Nothing is lost. Try again.'); } finally { moving = false; keepPlace(); }
+  }
   /** The button that was clicked is gone. The focus goes to the lines, right behind the message, unless it is somewhere else by now. */
   function keepPlace() { if (document.activeElement === document.body) list.focus({ preventScroll: true }); }
   /** stay: the text has to be read, so it stays in the page when Undo goes. */
@@ -211,13 +247,13 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     notice.classList.toggle('toast', !stay);
     offerUndo(notice, text, undo, () => tell(stay ? text : ''));
   }
-  async function undo(from: List, to: List, by: string, copy: boolean) {
+  async function undo(from: List, to: List, by: string, copy: boolean, combined = false) {
     if (moving) return;
     moving = true;
     tell('Undoing…');
-    const r = await takeBack(from, to, by, copy);
+    const r = await takeBack(from, to, by, copy, combined);
     moving = false;
-    if (r.again) sayWithUndo(r.text, true, () => undo(from, to, by, copy));
+    if (r.again) sayWithUndo(r.text, true, () => undo(from, to, by, copy, combined));
     else if (r.stay) tell(r.text);
     else flash(r.text);
     keepPlace();
@@ -264,7 +300,11 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     s.value = values.includes(current) ? current : '';
   }
 
+  /** In the order of the page. */
+  const shownRows = () => { const rows = filterItems(items, f, sort); return grouped ? bySite(rows).flatMap((s) => s.items) : rows; };
+
   function render() {
+    const at = document.activeElement;
     const fc = facets(items);
     // The last item with this value is gone: the box would say "All" while the filter still hides everything.
     const has = (names: string[], v: string) => names.some((n) => choiceKey(n) === choiceKey(v));
@@ -275,6 +315,8 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     projSel.set(f.project ? [f.project] : []); projSel.refresh();
     fillSelect(siteSel, 'All shops', fc.sites, f.site, siteName);
 
+    const cheaper = items.filter(isCheaper).length;
+    if (!cheaper) f.cheaper = false; // nothing left to show, and its button goes too
     const base = filterExceptStatus(items, f);
     const c = counts(base);
     for (const t of tabs) {
@@ -284,15 +326,13 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     }
 
     const cart = items.filter((i) => i.status === 'in-cart');
-    const cheaper = items.filter((i) => toBuy(i) && (priceChange(i)?.diff ?? 0) < 0);
-    const t = Object.entries(totals(cart)).map(([cur, v]) => money(v, cur || null)).join(' + ');
-    const noPrice = cart.filter((i) => i.price === null).length;
+    cheaperBtn.textContent = `${cheaper} cheaper than when you saved`;
+    cheaperBtn.setAttribute('aria-pressed', String(f.cheaper));
     // The cart has no number of its own here: it is on the tab.
-    finding.replaceChildren(...(cart.length ? [h('span', {}, 'In cart ', h('b', {}, [t, noPrice ? `${noPrice} without a price` : ''].filter(Boolean).join(', ')))] : []),
-      ...(cheaper.length ? [h('span', {}, `${cheaper.length} cheaper than when you saved`)] : []));
+    swap(finding, ...(cart.length ? [h('span', {}, 'In cart ', h('b', {}, sumText(cart)))] : []), ...(cheaper ? [cheaperBtn] : []));
     shell.classList.toggle('bare', !items.length);
 
-    const rows = filterItems(items, f, sort);
+    const rows = shownRows();
     // Bulk actions only ever touch rows the user can see: drop selections hidden by a filter.
     const visible = new Set(rows.map((r) => r.id));
     for (const id of [...selected]) if (!visible.has(id)) selected.delete(id);
@@ -300,30 +340,68 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     openBtn.disabled = !selected.size;
     renderBulk(rows);
     tip.during(() => renderList(rows));
+    if ((at === cheaperBtn || at === cheaperOff) && !at.isConnected) keepPlace();
   }
 
   // Built once, so the focus stays on it. It gives way to the bulk actions: a selection is for doing something with it.
   const sortBy = h('select', { class: 'btn ghost', 'aria-label': 'Sort by', 'data-testid': 'sort-by', onchange: () => { const by = sortBy.value as Sort['by']; setSort({ by, down: SORTS[by].down }); } },
     ...Object.entries(SORTS).map(([by, s]) => h('option', { value: by }, s.label)));
   const sortWay = h('button', { class: 'btn ghost', 'data-testid': 'sort-way', title: 'Turn the order around', onclick: () => setSort({ ...sort, down: !sort.down }) });
-  const sorter = h('div', { class: 'sorter', role: 'group', 'aria-label': 'Order' }, sortBy, sortWay);
+  const groupBtn = h('button', { class: 'btn ghost', 'aria-pressed': String(grouped), 'data-testid': 'group-shop', onclick: () => {
+    grouped = !grouped;
+    localStorage.setItem(GROUP_KEY, grouped ? 'shop' : '');
+    groupBtn.setAttribute('aria-pressed', String(grouped));
+    render();
+  } }, 'Group by shop');
+  const sorter = h('div', { class: 'sorter', role: 'group', 'aria-label': 'Order' }, h('span', {}, sortBy, sortWay), groupBtn);
   const showSort = () => { sortBy.value = sort.by; sortWay.textContent = SORTS[sort.by].ways[Number(sort.down)]!; };
   function setSort(next: Sort) { sort = next; localStorage.setItem(SORT_KEY, writeSort(sort)); showSort(); render(); }
   showSort();
 
   // Built once and never moved: the menu, typed text and focus of the tag field survive every rebuild of the bar.
   let bulkIds: string[] = [];
-  const doTag = async (add: boolean) => {
+  /** A tag is being added, removed or put back. The second click of a double click would find nothing to do, and say so in the place of Undo. */
+  let tagging = false;
+  const tagOnce = async (run: () => Promise<unknown>) => { if (tagging) return; tagging = true; try { await run(); } finally { tagging = false; } };
+  const doTag = (add: boolean) => tagOnce(async () => {
     const tags = tagIn.get();
     if (!tags.length) { tagIn.input.focus(); return; }
-    const n = await update(bulkIds, (it) => tags.reduce((x, tag) => withTag(x, tag, add), it));
+    const named = `"${tags.join(', ')}"`;
+    if (!add) return untag(bulkIds, tags, named);
+    const n = await update(bulkIds, (it) => tags.reduce((x, tag) => withTag(x, tag, true), it));
     if (n === null) return;
     tagIn.clear();
-    flash(`${add ? 'Tagged' : 'Untagged'} ${n} with "${tags.join(', ')}".`);
-  };
+    flash(`Tagged ${n} with ${named}.`);
+  });
+  /** Only the lines that have one of the tags are written. before: all their tags, for Undo. */
+  async function untag(ids: string[], tags: string[], named: string) {
+    const before = new Map<string, string[]>();
+    const n = await update(ids, (it) => {
+      const less = tags.reduce((x, tag) => withTag(x, tag, false), it);
+      if (less.tags.length === it.tags.length) return null;
+      before.set(it.id, it.tags);
+      return less;
+    });
+    if (n === null) return;
+    if (!n) return flash(`Nothing was removed: no selected item has ${named}.`); // the name stays in the field, to put it right
+    tagIn.clear();
+    const back = () => tagOnce(async () => {
+      const n = await update([...before.keys()], (it) => {
+        const all = tagsBack(it.tags, before.get(it.id)!, tags);
+        return all.length === it.tags.length ? null : { ...it, tags: all };
+      });
+      if (n === null) sayWithUndo('Could not undo. Nothing is lost. Try again.', true, back);
+      else flash(n ? `Undone. ${named} is back on ${n} item${n === 1 ? '' : 's'}.` : 'There is nothing left to undo.');
+      keepPlace();
+    });
+    sayWithUndo(`Removed ${named} from ${n} item${n === 1 ? '' : 's'}.`, false, back);
+  }
   const tagGroup = h('span', { class: 'group' }, tagIn.el,
     h('button', { class: 'btn secondary', 'data-testid': 'bulk-add-tag', onclick: () => doTag(true) }, 'Add tag'),
     h('button', { class: 'btn ghost', 'data-testid': 'bulk-remove-tag', onclick: () => doTag(false) }, 'Remove'));
+  // Its place in the bar is always kept, so nothing moves when it shows.
+  const combineBtn = hint(h('button', { class: 'btn secondary combine', 'data-testid': 'combine', onclick: () => combineLines([...selected]) }), 'combine');
+  const selectedSum = h('span', { class: 'sum', 'data-testid': 'selected-sum' });
 
   const SAFE = '[data-testid="cancel-delete"], [data-testid="delete"]';
   const ask = (open: boolean) => { confirmDelete = open; render(); };
@@ -334,7 +412,10 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     if (!selected.size) {
       confirmDelete = false;
       tagIn.clear();
-      swap(bulk, h('label', { class: 'selall' }, all, `${rows.length} shown`), sorter);
+      const at = document.activeElement as HTMLElement, inside = bulk.contains(at);
+      swap(bulk, h('label', { class: 'selall' }, all, `${rows.length} shown`), ...(f.cheaper ? [cheaperOff] : []), sorter);
+      // What had the focus went with the selection.
+      if (inside && !at.isConnected) { if (at.dataset.testid === 'select-all') all.focus({ preventScroll: true }); else keepPlace(); }
       return;
     }
     const ids = [...selected];
@@ -346,7 +427,7 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
       const n = await update(ids, (it) => ({ ...it, status: v }));
       if (n !== null) flash(`Marked ${n} as ${STATUS_LABEL[v].toLowerCase()}.`);
     } }, h('option', { value: '' }, 'Set status'), ...STATUSES.map((s) => h('option', { value: s }, STATUS_LABEL[s])));
-    const clear = h('button', { class: 'btn ghost', 'data-testid': 'bulk-clear', onclick: () => { selected.clear(); render(); } }, 'Clear');
+    const clear = h('button', { class: 'btn ghost clear', 'data-testid': 'bulk-clear', onclick: () => { selected.clear(); render(); } }, 'Clear');
     const del = confirmDelete
       ? h('div', { class: 'confirm', role: 'alert', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); ask(false); } } }, h('p', {}, h('b', {}, `Delete ${ids.length} item${ids.length === 1 ? '' : 's'}? `), sync.connected()
           ? ids.length === 1 ? 'It goes to the trash in Notion and disappears from everyone\'s list.' : 'They go to the trash in Notion and disappear from everyone\'s list.'
@@ -362,12 +443,17 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
           } }, 'Delete'),
           h('button', { class: 'btn secondary', 'data-testid': 'cancel-delete', onclick: () => ask(false) }, 'Cancel'))
       : h('button', { class: 'btn ghost erase', 'data-testid': 'delete', onclick: () => ask(true) }, 'Delete');
+    const ticked = rows.filter((r) => selected.has(r.id)), [sum, none] = sumParts(ticked), equal = equalLines(ticked);
+    combineBtn.textContent = `Combine ${ids.length}`;
+    combineBtn.classList.toggle('off', !equal || confirmDelete);
+    selectedSum.replaceChildren(...(sum ? [h('b', {}, sum), ' '] : []), none);
     const at = document.activeElement as HTMLElement, inside = bulk.contains(at);
     swap(bulk,
-      h('label', { class: 'selall' }, all, h('span', { 'data-testid': 'selected-count' }, `${ids.length} selected`)),
-      tagGroup,
-      // Not beside the question: the second click of a double click on Delete would land on it.
-      status, mover.el, del, ...(confirmDelete ? [] : [clear]));
+      h('label', { class: 'selall' }, all, h('span', { 'data-testid': 'selected-count' }, `${ids.length} selected`)), selectedSum, ...(f.cheaper ? [cheaperOff] : []), combineBtn,
+      tagGroup, status, mover.el,
+      // With the question open only their places are there: the second click of a double click on Delete must not land on another button.
+      ...(confirmDelete ? ['Delete', 'Clear'].map((t) => h('span', { class: `btn ghost ${t.toLowerCase()} off`, 'aria-hidden': 'true' }, t)) : []), del, ...(confirmDelete ? [] : [clear]));
+    if (!equal && at === combineBtn) { at.blur(); keepPlace(); } // it is there, but not to be seen
     // These buttons are made anew each time. The focus goes to the same one, or to the safe side of the question, or back to where it was asked.
     if (inside && !at.isConnected) (bulk.querySelector<HTMLElement>(`[data-testid="${at.dataset.testid}"]`) ?? bulk.querySelector<HTMLElement>(SAFE))?.focus({ preventScroll: true });
   }
@@ -455,8 +541,24 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     by(it),
     h('div', { class: 'foot' }, statusSelect(it), shopLink(it)));
 
+  // Kept like the rows: a part that is already there stays where it is, with what stands in it.
+  const shops = new Map<string, { el: HTMLElement; head: HTMLElement; n: HTMLElement; buy: HTMLElement }>();
+  /** One shop: its heading, and its lines under it. In a part of its own, so that a card never fills a gap above the heading. */
+  function shopPart(site: string, rows: Item[], cells: Node[]) {
+    let s = shops.get(site);
+    if (!s) {
+      const n = h('span', { class: 'n' }), buy = h('span', { class: 'buy' }), head = h('div', { class: 'shop-line', 'data-testid': 'shop-line' }, h('h2', {}, siteName(site)), n, buy);
+      shops.set(site, s = { el: h('section', { class: 'shop', 'data-site': site }), head, n, buy });
+    }
+    const open = rows.filter(toBuy);
+    s.n.textContent = `${rows.length} item${rows.length === 1 ? '' : 's'}`;
+    s.buy.replaceChildren(...(open.length ? ['To buy ', h('b', {}, sumText(open))] : ['Nothing to buy']));
+    swap(s.el, s.head, ...cells);
+    return s.el;
+  }
+
   function renderList(rows: Item[]) {
-    list.classList.remove('gallery'); // the messages below are not cards
+    list.classList.remove('gallery', 'grouped'); // the messages below are not cards
     if (!items.length) {
       list.replaceChildren(...(loaded ? [h('div', { class: 'empty' }, h('div', { class: 'blank' }), h('h2', {}, 'Nothing saved yet'), h('p', {}, 'Open a product or a cart in any shop. Then click the OpenCart button next to Chrome\'s address bar.'))] : []));
       return;
@@ -468,12 +570,16 @@ export function mountApp(root: HTMLElement, opts: { compact: boolean; list: List
     const gallery = view === 'gallery';
     const focus = document.activeElement as HTMLElement | null, at = focus?.closest<HTMLElement>('[data-id]')?.dataset.id;
     list.classList.toggle('gallery', gallery);
-    swap(list, ...rows.flatMap((it) => {
+    list.classList.toggle('grouped', grouped);
+    const cells = (rows: Item[]) => rows.flatMap((it) => {
       const as = JSON.stringify([view, it, selected.has(it.id), expanded === it.id]), old = shown.get(it.id);
       const row = old?.as === as ? old.el : gallery ? card(it) : line(it);
       shown.set(it.id, { as, el: row });
       return expanded === it.id ? [row, editor(it)] : [row];
-    }));
+    });
+    swap(list, ...(grouped ? bySite(rows).map((s) => shopPart(s.site, s.items, cells(s.items))) : cells(rows)));
+    // Its shop came back on the page, and the row moved into it.
+    if (focus && focus !== document.activeElement && list.contains(focus)) focus.focus({ preventScroll: true });
     // A row that did change: the focus goes to the same control in the new one.
     if (at && !focus!.isConnected) shown.get(at)?.el.querySelector<HTMLElement>(`[data-testid="${focus!.dataset.testid}"]`)?.focus({ preventScroll: true });
   }

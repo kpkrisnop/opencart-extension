@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { emptyExtracted } from '../src/lib/extracted';
 import { toItem } from '../src/lib/merge';
-import { counts, emptyFilters, facets, filterItems, historyPoints, money, priceChange, totals, withTag, readSort, sortItems, writeSort, SORTS, type Sort } from '../src/ui/logic';
+import { bySite, counts, emptyFilters, facets, filterExceptStatus, filterItems, historyPoints, isCheaper, money, priceChange, sumText, tagsBack, totals, withTag, readSort, sortItems, writeSort, SORTS, type Sort } from '../src/ui/logic';
 
 const mk = (o: any) => ({ ...toItem({ ...emptyExtracted(), name: o.name ?? 'x', price: o.price ?? 10, currency: 'THB', url: 'https://a/' + o.id, productId: o.id, qty: 1 }, { site: o.site ?? 's', capturedFrom: 'item', adapterVersion: null, tags: o.tags, project: o.project }), ...o.extra });
 
 describe('ui logic', () => {
   const items = [mk({ id: '1', name: 'Red chair', tags: ['desk'], project: 'Office' }), mk({ id: '2', name: 'Pipe', tags: ['plumbing'], site: 't', extra: { status: 'bought' } }), mk({ id: '3', name: 'Lamp', tags: ['desk'], extra: { notes: 'warm white', aliases: ['โคมไฟ'] } })];
   it('filters by words (all must match, any field), tag, project, site, status', () => {
-    const f = { q: '', status: 'all' as const, tag: '', project: '', site: '' };
+    const f = emptyFilters();
     expect(filterItems(items, { ...f, q: 'warm' }).map((i) => i.productId)).toEqual(['3']);
     expect(filterItems(items, { ...f, q: 'โคมไฟ' })).toEqual([]); // an alias of an older version
     expect(filterItems(items, { ...f, q: 'red office' }).map((i) => i.productId)).toEqual(['1']);
@@ -44,6 +44,40 @@ describe('ui logic', () => {
     expect(withTag(items[0]!, 'desk', false).tags).toEqual([]);
     expect(money(1234.5, 'THB')).toMatch(/1,234\.5/);
     expect(money(null, 'THB')).toBe('–');
+  });
+
+  it('only cheaper: what is yellow, and nothing else, together with the other filters', () => {
+    const drop = (id: string, extra: any = {}) => mk({ id, tags: extra.tags, extra: { price: 80, priceHistory: [{ price: 100, at: 'a' }, { price: 80, at: 'b' }], ...extra } });
+    const all = [drop('want'), drop('cart', { status: 'in-cart', tags: ['desk'] }), drop('bought', { status: 'bought' }), drop('dropped', { status: 'dropped' }), drop('same', { priceHistory: [{ price: 80, at: 'a' }] }),
+      drop('up', { priceHistory: [{ price: 70, at: 'a' }, { price: 80, at: 'b' }] }), drop('none', { price: null }), drop('other', { priceHistory: [{ price: 100, currency: 'USD', at: 'a' }, { price: 80, at: 'b' }] })];
+    const f = { ...emptyFilters(), cheaper: true };
+    expect(all.filter(isCheaper).map((i) => i.productId)).toEqual(['want', 'cart']);
+    expect(filterExceptStatus(all, f).map((i) => i.productId)).toEqual(['want', 'cart']);
+    expect(filterItems(all, { ...f, tag: 'desk' }).map((i) => i.productId)).toEqual(['cart']);
+    expect(filterItems(all, { ...f, status: 'bought' })).toEqual([]);
+  });
+  it('a sum: each currency by itself, baht first, and how many have no price', () => {
+    const p = (price: number | null, currency: string | null, qty = 1) => mk({ id: 'p', extra: { price, currency, qty } });
+    const all = [p(9.5, 'USD', 2), p(3, null), p(70, 'CNY'), p(100, 'THB', 3), p(18, 'THB'), p(null, 'THB'), p(0, 'THB')];
+    const text = [money(318, 'THB'), money(70, 'CNY'), money(19, 'USD'), '3'].join(' + ') + ', 1 without a price';
+    expect(sumText(all)).toBe(text);
+    expect(sumText([...all].reverse())).toBe(text);
+    expect([sumText([]), sumText([p(null, null), p(null, 'THB')]), sumText([p(0, 'THB')])]).toEqual(['', '2 without a price', money(0, 'THB')]);
+  });
+  it('tags come back as they were spelled and where they stood', () => {
+    expect(tagsBack(['iot'], ['Desk', 'iot'], ['desk'])).toEqual(['Desk', 'iot']);
+    expect(tagsBack(['a', 'c'], ['a', 'b', 'c', 'd'], ['b', 'D'])).toEqual(['a', 'b', 'c', 'd']);
+    expect(tagsBack([], ['a', 'b'], ['a', 'b'])).toEqual(['a', 'b']);
+    expect(tagsBack(['a', 'new'], ['a', 'b'], ['b'])).toEqual(['a', 'b', 'new']); // added since: stays
+    expect(tagsBack(['c'], ['a', 'b', 'c'], ['b'])).toEqual(['b', 'c']); // "a" was taken off since: stays away
+    expect(tagsBack(['Desk', 'x'], ['desk', 'x'], ['desk'])).toEqual(['Desk', 'x']); // put back by hand: not twice
+    expect(tagsBack(['x'], ['Desk', 'desk', 'x'], ['desk'])).toEqual(['Desk', 'desk', 'x']); // from an old import
+  });
+  it('by shop: shops by name, the order of the rows inside, and none lost', () => {
+    const at = (id: string, site: string) => mk({ id, site });
+    const rows = [at('1', 'shopee.co.th'), at('2', 'zed.test'), at('3', 'aliexpress.com'), at('4', 'shopee.co.th'), at('5', 'Bee.test')];
+    expect(bySite(rows).map((s) => [s.site, s.items.map((i) => i.productId).join('')])).toEqual([['aliexpress.com', '3'], ['Bee.test', '5'], ['shopee.co.th', '14'], ['zed.test', '2']]);
+    expect(bySite([])).toEqual([]);
   });
 
   describe('order', () => {

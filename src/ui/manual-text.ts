@@ -27,7 +27,7 @@ export const TOPICS: Topic[] = [
       ['From your cart', 'Tick what you want to keep and save. The lines are In cart.'],
       ['From your orders', 'Tick what you bought and save. The lines are Bought. This works for Shopee.'],
     ],
-    'If you save the same product again, you get one more line. The time on each line shows which one is newer. Delete the older line if you do not need it, or change its status.',
+    'If you save the same product again, you get one more line. The time on each line shows which one is newer. Delete the older line if you do not need it, change its status, or combine the two.',
     'If a line says **×0**, nobody has filled in the quantity yet.',
   ] },
   { id: 'orders', title: 'Save your Shopee orders', body: [
@@ -41,7 +41,20 @@ export const TOPICS: Topic[] = [
       ['Project', 'What you are buying it for, such as Kitchen. A line can have only one.'],
       ['Tag', 'Any word that helps you find it again, such as urgent. A line can have several.'],
     ],
-    'Click the name of a line to change them. To tag several lines at once, tick them, type the tag and click **Add tag**.',
+    'Click the name of a line to change them. To tag several lines at once, tick them, type the tag and click **Add tag**. **Remove** takes it off again.',
+  ] },
+  { id: 'combine', title: 'Combine equal lines', body: [
+    'If you have several lines of the same product and choice and want only one, tick them and click **Combine**.',
+    'The oldest line stays. It gets the sum of the quantities, the newest price, and all the prices, notes, tags and orders of the others.',
+    'Status, project and currency must be the same. If they are not, OpenCart says what to change first.',
+    'On a shared list, the lines become one for everyone. If someone changes the status of that line before you click **Undo**, all the lines come back with the new status.',
+  ] },
+  { id: 'prices', title: 'Prices, totals and shops', body: [
+    [
+      ['Cheaper', 'Click **cheaper than when you saved** at the top to see only those lines. Click it again to see all.'],
+      ['Total', 'Tick lines to see what they cost together. Each currency has its own total.'],
+      ['Shops', 'Click **Group by shop** to see the lines of each shop together, with what is still to buy there.'],
+    ],
   ] },
   { id: 'lists', title: 'Several lists', body: [
     'You can have more than one list, for example one for the family and one for work. Click the gear to open **Settings**, then **Add a list**.',
@@ -55,7 +68,7 @@ export const TOPICS: Topic[] = [
     'A list that is not connected to Notion is only on this computer.',
   ] },
   { id: 'undo', title: 'Undo and backup', body: [
-    'When you delete or move lines, a message with **Undo** appears for about 10 seconds.',
+    'When you delete, move or combine lines or remove a tag, a message with **Undo** appears for about 10 seconds.',
     'On a shared list, **Delete** removes the line for everyone. If you bought it, set it to Bought instead.',
     'To make a backup, click **All**, clear the search and the filters, then choose **Export** and **JSON**. The file holds only the lines you can see, or only the ticked ones if you ticked any. **Import** puts them back.',
     'Back up each list separately.',

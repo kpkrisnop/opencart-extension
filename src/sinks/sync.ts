@@ -1,5 +1,5 @@
 import { COLORS, choiceKey, getNotionColors, setNotionColors, type Color, type NotionColors } from '../lib/choices';
-import { dbOf, KEEP_MS, REMOVED, type OpenCartDB } from '../lib/db';
+import { COMBINED, dbOf, KEEP_MS, REMOVED, type OpenCartDB } from '../lib/db';
 import { getList, getLists, known, listKey, MAIN, removedLists, type List, type ListId } from '../lib/lists';
 import type { Item } from '../lib/schema';
 import { explain, getConfig, getStop, lastKey, leftBy, nameOf, noteDatabaseName, NotionError, notionFetch, pause, settleClash, type Last, type NotionConfig, type Stop } from './notion';
@@ -317,8 +317,11 @@ async function removeTrashed(p: Pass, id: string) {
   const [other] = await find(p, id);
   if (other) return apply(p, other, { force: true });
   if (!(await databaseInUse(p))) throw new NotionError(404, 'in_trash', '');
-  await p.db.transaction('rw', p.db.items, p.db.rows, async () => {
-    await p.db.items.delete(id);
+  await p.db.transaction('rw', p.db.items, p.db.rows, p.db.deleted, async () => {
+    // Others were combined into it here, and Notion does not have that yet: whoever deleted it did not mean those. It stays, and gets a new row.
+    const [item, row] = [await p.db.items.get(id), await p.db.rows.get([p.ds, id])], unsent = (it?: Item) => !!it && !!row && edited(it, row).includes('Qty');
+    const one = await p.db.deleted.where('ds').equals(COMBINED).filter((d) => d.undo!.was.id === id && !d.undo!.back && unsent(d.undo!.after)).first();
+    if (!one || !unsent(item)) await p.db.items.delete(id);
     await p.db.rows.delete([p.ds, id]);
   });
 }
@@ -391,7 +394,9 @@ async function sendDeletes(p: Pass) {
       /** In the trash before this computer asked for it. Undo must not take back what someone else did. */
       let theirs = false;
       if (!(await p.db.items.get(id))) { // else: Undo or an import brought it back
-        const row = await p.db.rows.get([p.ds, id]), found = (await find(p, id)).map((x) => x.id);
+        const row = await p.db.rows.get([p.ds, id]), there = await find(p, id), found = there.map((x) => x.id);
+        // Combined while the list was not with this database, and someone changed the row there since: that must not go unseen, so the line comes back.
+        if (row && (await p.db.deleted.get([p.ds, id]))?.away && there.some((x) => x.edited > row.edited)) return p.db.deleted.delete([p.ds, id]);
         if (row && !found.length && !row.trashed && !(await p.db.deleted.get([p.ds, id]))?.sent) {
           const page = await getPage(p, row.pageId).catch((e) => { if (e instanceof NotionError && e.status === 404) return undefined; throw e; });
           theirs = !!page?.trashed && (await databaseInUse(p)); // else it only looks so, because something around it is in the trash
