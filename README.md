@@ -16,6 +16,7 @@ Working name. Not related to the OpenCart e-commerce platform (opencart.com).
 |---|---|---|---|
 | Shopee TH | yes | yes | yes |
 | AliExpress, HomePro, Thaiwatsadu | yes | yes | no |
+| LnwShop (เทพช็อป) shops, also on their own domain | yes | no | no |
 | Any other shop | general reader; check the values | no | no |
 
 ## Install

@@ -137,9 +137,13 @@ export const AdapterSchema = z
     notes: z.string().optional(),
     /** The shop gives every choice (size, colour) its own productId. The variants are then left out of the product key, so an item page that names the size and a cart that does not are the same product. */
     idPerVariant: z.boolean().optional(),
+    /** "site" is shop software, not one shop: its shops have subdomains or domains of their own. The program knows which pages are made with it (PLATFORMS in
+     *  engine.ts), so an adapter still cannot name other domains. Each shop is a site of its own, because product numbers repeat between shops. */
+    platform: z.literal(true).optional(),
     pages: z.array(PageSchema).min(1),
   })
-  .strict();
+  .strict()
+  .refine((a) => !(a.platform && a.idPerVariant), '"idPerVariant" does not work with "platform"');
 
 export type Transform = z.infer<typeof TransformSchema>;
 export type Source = z.infer<typeof SourceSchema>;

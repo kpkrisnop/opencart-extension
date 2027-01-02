@@ -276,16 +276,23 @@ export function runFields(fields: Page['fields'], ctx: Ctx): Partial<Extracted> 
     if (v !== null) (out as any)[field] = v;
   }
   if (out.images?.length && !out.image) out.image = out.images[0];
-  if (out.image && !out.images) out.images = [out.image];
+  // The list shows the first picture: that of the chosen colour, when the adapter reads one.
+  if (out.image) out.images = [out.image, ...(out.images ?? []).filter((u) => u !== out.image)];
   return out;
 }
 
-export function findPage(adapters: Adapter[], url: string): { adapter: Adapter; page: Page } | null {
-  for (const adapter of adapters) {
-    if (!onSite(adapter.site, url)) continue; // before any regular expression of the adapter: it must not touch other shops
+/** Shop software whose shops have domains of their own, and an element that only its pages have. It stands here and not in the adapter:
+ *  adapters are downloaded, and one must not be able to choose the domains it reads. */
+const PLATFORMS: Record<string, string> = { 'lnwshop.com': '.widgetPage .pageUnderwear' };
+const madeWith = (a: Adapter, doc?: Document) => !!a.platform && Object.hasOwn(PLATFORMS, a.site) && !!doc?.querySelector(PLATFORMS[a.site]!);
+
+/** doc: needed to recognise shops of a platform on their own domain. An adapter for the domain itself goes first. */
+export function findPage(adapters: Adapter[], url: string, doc?: Document): { adapter: Adapter; page: Page } | null {
+  // Before any regular expression of the adapter: it must not touch other shops.
+  const own = adapters.filter((a) => onSite(a.site, url));
+  for (const adapter of own.length ? own : adapters.filter((a) => madeWith(a, doc)))
     for (const page of adapter.pages)
       if (new RegExp(page.match).test(url)) return { adapter, page };
-  }
   return null;
 }
 

@@ -1,0 +1,239 @@
+{
+  "site": "lnwshop.com",
+  "version": 1,
+  "platform": true,
+  "notes": "LnwShop (เทพช็อป) is shop software: shops are on <name>.lnwshop.com or on their own domain, and product numbers repeat between shops. Two layouts. New (.productPageNew, Vue): options are chosen in the page, the chosen one is .choice.active, and the heading then gets the choice added to it. Old (.productPageOld, tables): options are listed as separate products (.subproductItem) with a quantity and cart button each and nothing is ever chosen, so variants and quantity stay empty there. The option rows stand in the page twice (also in a hidden popup), so they are read inside .productDetailBlock. The category is a spec only when there is nothing else; without any, the general reader takes the shop's page details for specs. A price range (390.00-980.00) gives no price instead of its lowest one. Carts are not covered: no saved page.",
+  "pages": [
+    {
+      "type": "item",
+      "match": "^https?://[^/]+/product/\\d+",
+      "notes": "Verified by fixtures item-1 (new, two options chosen), item-2 (old), item-3 (new, discount) and item-4 (old, options with different prices). The flash sale price comes from the page template, no live sale was seen.",
+      "fields": {
+        "productId": [
+          {
+            "from": "url",
+            "pattern": "/product/(\\d+)"
+          }
+        ],
+        "url": [
+          {
+            "from": "css",
+            "sel": "link[rel=canonical]",
+            "attr": "href"
+          },
+          {
+            "from": "url",
+            "transform": [
+              "strip-query"
+            ]
+          }
+        ],
+        "name": [
+          {
+            "from": "jsonld",
+            "path": "name"
+          },
+          {
+            "from": "css",
+            "sel": ".productPhoto img.productImage",
+            "attr": "alt"
+          },
+          {
+            "from": "css",
+            "sel": "h1.headerText"
+          }
+        ],
+        "price": [
+          {
+            "from": "css",
+            "sel": ".productPrice .flash-sale-price-line .price-now .value",
+            "transform": [
+              {
+                "re": "^\\D*([\\d,]+(?:\\.\\d+)?)(?!.*\\d)"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": ".productPrice .mainPrice",
+            "transform": [
+              {
+                "re": "^\\D*([\\d,]+(?:\\.\\d+)?)(?!.*\\d)"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": ".productData > tbody > .priceTR > .bodyTD",
+            "transform": [
+              {
+                "re": "^\\D*([\\d,]+(?:\\.\\d+)?)(?!.*\\d)"
+              }
+            ]
+          }
+        ],
+        "originalPrice": [
+          {
+            "from": "css",
+            "sel": ".productPrice .flash-sale-price-line .price-old",
+            "transform": [
+              {
+                "re": "^\\D*([\\d,]+(?:\\.\\d+)?)(?!.*\\d)"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": ".productPrice .oldPrice",
+            "transform": [
+              {
+                "re": "^\\D*([\\d,]+(?:\\.\\d+)?)(?!.*\\d)"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": ".productData > tbody > .oldpriceTR > .bodyTD",
+            "transform": [
+              {
+                "re": "^\\D*([\\d,]+(?:\\.\\d+)?)(?!.*\\d)"
+              }
+            ]
+          }
+        ],
+        "currency": [
+          {
+            "from": "const",
+            "value": "THB"
+          }
+        ],
+        "image": [
+          {
+            "from": "css",
+            "sel": ".productDetailBlock .subOptionTR .choice.active img",
+            "attr": "src",
+            "transform": [
+              {
+                "re": "^(.*)/_resize/\\d+/\\d+/(.*)$",
+                "to": "$1/_raw/$2"
+              }
+            ]
+          }
+        ],
+        "images": [
+          {
+            "from": "jsonld",
+            "path": "image",
+            "all": true
+          },
+          {
+            "from": "css",
+            "sel": ".productPhoto img.productImage",
+            "attr": "src",
+            "all": true
+          },
+          {
+            "from": "meta",
+            "name": "og:image"
+          }
+        ],
+        "variants": [
+          {
+            "from": "css",
+            "sel": ".productDetailBlock .subOptionTR",
+            "all": true,
+            "pair": {
+              "label": ".headTD",
+              "value": ".choice.active > *"
+            }
+          }
+        ],
+        "qty": [
+          {
+            "from": "css",
+            "sel": ".quantityContainer .quantity_box",
+            "attr": "value"
+          },
+          {
+            "from": "css",
+            "sel": "#quantity",
+            "attr": "value"
+          }
+        ],
+        "sku": [
+          {
+            "from": "jsonld",
+            "path": "sku"
+          }
+        ],
+        "seller": [
+          {
+            "from": "css",
+            "sel": ".shopInfoName"
+          },
+          {
+            "from": "css",
+            "sel": ".shopinfo_name"
+          },
+          {
+            "from": "css",
+            "sel": "header .banner img",
+            "attr": "alt"
+          }
+        ],
+        "specs": [
+          {
+            "from": "css",
+            "sel": ".attrSlot",
+            "all": true,
+            "pair": {
+              "label": ".heading",
+              "value": ".text"
+            },
+            "transform": [
+              {
+                "re": "^(?!\\d{4}-\\d\\d-\\d\\d \\d\\d:).+"
+              }
+            ]
+          },
+          {
+            "from": "css",
+            "sel": ".productData > tbody > :is(.attrTR, .weightTR, .barcodeTR)",
+            "all": true,
+            "pair": {
+              "label": ".headTD",
+              "value": ".bodyTD"
+            }
+          },
+          {
+            "from": "css",
+            "sel": ".productDetail .categoryTR",
+            "pair": {
+              "label": ".headTD",
+              "value": ".bodyTD"
+            }
+          }
+        ],
+        "description": [
+          {
+            "from": "css",
+            "sel": ".descTR .short_description_pane"
+          },
+          {
+            "from": "css",
+            "sel": ".descTR .mceContentBody .shrink_able_content"
+          },
+          {
+            "from": "css",
+            "sel": ".productPageOld #detail",
+            "transform": [
+              {
+                "re": "^(?:รายละเอียดสินค้า)?\\s*(.*)$"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

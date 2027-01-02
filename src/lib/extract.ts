@@ -85,7 +85,7 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
     items = items.map((e) => finalize(e, url, mode));
     return {
       mode,
-      site: hit?.adapter.site ?? siteOf(url),
+      site: hit ? shopOf(hit.adapter, url) : siteOf(url),
       pageUrl: url,
       source: hit ? sourceOf(hit.adapter) : 'generic',
       verified: hit ? hit.page.verified !== false : true,
@@ -96,7 +96,7 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
     };
   };
   for (const list of [adapters, opts.fallback ?? []]) {
-    const hit = findPage(list, url);
+    const hit = findPage(list, url, doc);
     if (!hit) { if (failed.length) continue; break; } // no page for this address is an answer, not an error
     const { page } = hit, source = sourceOf(hit.adapter);
     if (failed.some((f) => f.source === source)) continue;
@@ -105,7 +105,7 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
       if (bad.length) throw new Error('bad selector: ' + bad.join(' | '));
       const wf = page.waitFor;
       if (wf && !opts.noWait) await waitForSelector(doc, typeof wf === 'string' ? wf : wf.sel, typeof wf === 'string' ? undefined : wf.timeout);
-      const rows = runPage(page, doc, url, hit.adapter.site, opts.data?.source === source ? opts.data.rows : undefined);
+      const rows = runPage(page, doc, url, shopOf(hit.adapter, url), opts.data?.source === source ? opts.data.rows : undefined);
       if (page.type === 'orders') {
         const { leaveOut, done } = page.status!, out = rows.filter((r) => new RegExp(leaveOut, 'i').test(r.orderStatus ?? '')), use = rows.filter((r) => !out.includes(r));
         return result('orders', use.map((r) => fill({ ...r, orderDone: new RegExp(done, 'i').test(r.orderStatus ?? '') })), hit,
@@ -116,6 +116,9 @@ export async function extractPage(doc: Document, url: string, adapters: Adapter[
   }
   return result('item', [fill(general())]);
 }
+
+/** The shop a page belongs to. On a platform that is the page's own domain. */
+const shopOf = (a: Adapter, url: string) => (a.platform ? siteOf(url) : a.site);
 
 const sourceOf = (a: Adapter) => `${a.site}@${a.version}`;
 

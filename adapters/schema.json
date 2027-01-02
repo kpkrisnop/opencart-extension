@@ -21,6 +21,10 @@
     "idPerVariant": {
       "type": "boolean"
     },
+    "platform": {
+      "type": "boolean",
+      "const": true
+    },
     "pages": {
       "minItems": 1,
       "type": "array",

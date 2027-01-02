@@ -158,7 +158,7 @@ function readQty(doc: Document, { heading, buy, scope, others }: Area): number |
 }
 
 /** A group with one of these names is not a choice of the product. */
-const NOT_A_CHOICE = /\b(sort\w*|order by|languages?|currency|country|region|ship\w*|deliver\w*|pay\w*|reviews?|ratings?|stars?|filters?|price|quantity|qty|stores?|branch|province|address|warranty|insurance|protection|gift|subscri\w*|install\w*|services?|vouchers?|coupons?|stock|seller|share|menu|search|purchase options?|size system|frequency|zoom|videos?|pictures?|photos?|images?|info|information|overview|wholesale)\b|รูปภาพ|ข้อมูล|เรียง|ภาษา|สกุลเงิน|ประเทศ|จัดส่ง|ชำระ|รีวิว|คะแนน|ตัวกรอง|ราคา|จำนวน|สาขา|จังหวัด|ที่อยู่|ประกัน|บริการ|คูปอง|ผ่อน|排序|语言|語言|配送|数量|數量|评价|評價|支付|服务|服務|优惠|優惠|保障|地址|价格|價格/;
+const NOT_A_CHOICE = /\b(sort\w*|order by|languages?|currency|country|region|ship\w*|deliver\w*|pay\w*|reviews?|ratings?|stars?|filters?|price|quantity|qty|stores?|branch|province|address|warranty|insurance|protection|gift|subscri\w*|install\w*|trade ?in|services?|vouchers?|coupons?|stock|seller|share|menu|search|purchase options?|size system|frequency|zoom|videos?|pictures?|photos?|images?|info|information|overview|wholesale)\b|รูปภาพ|ข้อมูล|เรียง|ภาษา|สกุลเงิน|ประเทศ|จัดส่ง|ชำระ|รีวิว|คะแนน|ตัวกรอง|ราคา|จำนวน|สาขา|จังหวัด|ที่อยู่|ประกัน|บริการ|คูปอง|ผ่อน|มาแลก|เก่าแลก|排序|语言|語言|配送|数量|數量|评价|評價|支付|服务|服務|优惠|優惠|保障|地址|价格|價格/;
 const CHOICE = /^(colou?rs?|size|style|model|material|length|width|height|diameter|thickness|type|flavou?r|scent|pattern|capacity|voltage|สี|ขนาด|รุ่น|แบบ|ความยาว|ยาว|ความกว้าง|ความหนา|วัสดุ|ชนิด|ประเภท|ลาย|颜色|颜色分类|顏色|尺码|尺寸|规格|型号|款式|材质|长度)$/i;
 
 function asName(text: string | null): string | null {

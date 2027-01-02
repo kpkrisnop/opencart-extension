@@ -64,6 +64,8 @@ In item mode, fields the adapter leaves empty are filled by the generic extracto
 
 **`"idPerVariant": true`** (beside `site`): the shop gives every size or colour its own `productId`, so the key is `site:productId` without the variants. Use it when the item page names the choice and the cart does not, and only when saved pages prove that different choices have different ids. Otherwise two sizes become one line. Lines already saved are corrected when the list opens and when a downloaded adapter changes this option, in both directions. Lines are never joined.
 
+**`"platform": true`** (beside `site`): `site` is shop software such as LnwShop (เทพช็อป), not one shop. The adapter then also reads shops on their own domain. Which pages are made with it stands in the program (`PLATFORMS` in `src/lib/engine.ts`, one selector for each platform), so an adapter still cannot name other domains, and a new platform needs a new program. Each shop counts as its own site (`shop.example`, `name.lnwshop.com`), because product numbers repeat between shops. An adapter for a domain itself goes before a platform. Not together with `idPerVariant`. A program older than this option refuses the adapter: release the program first.
+
 ## Sources
 
 | from | keys | reads |
